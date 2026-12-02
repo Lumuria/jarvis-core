@@ -274,7 +274,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
 
     @app.get("/api/requirements", dependencies=A)
     def requirements():
-        return json.loads(REQ_JSON.read_text()) if REQ_JSON.exists() else []
+        return json.loads(REQ_JSON.read_text(encoding="utf-8")) if REQ_JSON.exists() else []
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="ui")
     return app

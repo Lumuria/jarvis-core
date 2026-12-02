@@ -9,8 +9,8 @@ def system_snapshot(paths: list[str]) -> dict:
     try:
         s["load_avg"] = list(os.getloadavg())
         s["cpu_count"] = os.cpu_count()
-    except OSError:
-        pass
+    except (OSError, AttributeError):  # getloadavg does not exist on Windows
+        s["cpu_count"] = os.cpu_count()
     try:
         mem = {}
         with open("/proc/meminfo") as f:

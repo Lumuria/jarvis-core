@@ -100,7 +100,10 @@ def test_arg_validation(make_app):
 def test_sandbox_blocks_escape_and_symlink(make_app, settings, tmp_path):
     app, _ = make_app()
     outside = tmp_path / "secret.txt"; outside.write_text("top secret")
-    (settings.sandbox_roots[0] / "link").symlink_to(outside)
+    try:
+        (settings.sandbox_roots[0] / "link").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks need privileges on this OS")
     for p in ["../secret.txt", str(outside), "link", "/etc/passwd", "a/../../secret.txt"]:
         r = app.executor.execute("fs_read", {"path": p})
         assert r["status"] == "error", p
@@ -113,13 +116,13 @@ def test_write_requires_approval_then_runs_and_backs_up(make_app, settings):
     r = ex.execute("fs_write", {"path": "a.txt", "content": "v1"})
     assert r["status"] == "pending_approval" and not (settings.sandbox_roots[0] / "a.txt").exists()
     assert ex.approve(r["approval_id"])["status"] == "completed"
-    assert (settings.sandbox_roots[0] / "a.txt").read_text() == "v1"
+    assert (settings.sandbox_roots[0] / "a.txt").read_text(encoding="utf-8") == "v1"
     assert ex.approve(r["approval_id"])["status"] == "error"  # single use
     r2 = ex.execute("fs_write", {"path": "a.txt", "content": "v2"})
     assert ex.approve(r2["approval_id"])["status"] == "error"  # exists w/o overwrite
     r3 = ex.execute("fs_write", {"path": "a.txt", "content": "v2", "overwrite": True})
     assert ex.approve(r3["approval_id"])["status"] == "completed"
-    assert list((settings.data_dir / "backups").glob("*_a.txt"))[0].read_text() == "v1"
+    assert list((settings.data_dir / "backups").glob("*_a.txt"))[0].read_text(encoding="utf-8") == "v1"
 
 
 def test_level3_needs_exact_confirmation_and_uses_trash(make_app, settings):
@@ -385,7 +388,7 @@ def test_settings_token_file_permissions(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_TOKEN", raising=False)
     s = Settings.from_env()
     f = tmp_path / "d" / "admin.token"
-    assert f.read_text() == s.token and len(s.token) >= 40 and (os.stat(f).st_mode & 0o777) == 0o600
+    assert f.read_text() == s.token and len(s.token) >= 40 and (os.name == "nt" or (os.stat(f).st_mode & 0o777) == 0o600)
     assert Settings.from_env().token == s.token  # stable across restarts
 
 
@@ -404,13 +407,13 @@ def test_state_survives_restart(settings):
 def test_dashboard_has_no_innerhtml_or_inline_style_or_inline_script():
     from pathlib import Path
     st = Path(__file__).resolve().parent.parent / "jarvis_core" / "static"
-    js, html = (st / "app.js").read_text(), (st / "index.html").read_text()
+    js, html = (st / "app.js").read_text(encoding="utf-8"), (st / "index.html").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "eval(" not in js
     assert "style=" not in html and "<script>" not in html and "onclick=" not in html
 
 
 def test_requirements_file_covers_all_26_sections():
     from pathlib import Path
-    r = json.loads((Path(__file__).resolve().parent.parent / "docs" / "requirements.json").read_text())
+    r = json.loads((Path(__file__).resolve().parent.parent / "docs" / "requirements.json").read_text(encoding="utf-8"))
     assert [x["id"] for x in r] == list(range(1, 27))
     assert all(x["status"] in ("implemented", "partial", "planned") for x in r)

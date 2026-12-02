@@ -30,9 +30,9 @@ R = [
  (26,"Final operating directives",1,"partial","Honesty/verification directives are enforced in code where possible (capability truth table, labelled offline mode, audit)."),
 ]
 rows=[dict(id=i,title=t,phase=p,status=s,notes=n) for i,t,p,s,n in R]
-pathlib.Path(__file__).with_name("requirements.json").write_text(json.dumps(rows,indent=1,ensure_ascii=False))
+pathlib.Path(__file__).with_name("requirements.json").write_text(json.dumps(rows,indent=1,ensure_ascii=False),encoding="utf-8")
 md=["# Requirements traceability","","Source of truth: `docs/make_requirements.py`. Full original text: `SPEC_ORIGINAL.md` (nothing removed).","",
     "| § | Area | Phase | Status | Notes |","|---|---|---|---|---|"]
 md+= [f"| {r['id']} | {r['title']} | P{r['phase']} | **{r['status']}** | {r['notes']} |" for r in rows]
-pathlib.Path(__file__).with_name("REQUIREMENTS.md").write_text("\n".join(md)+"\n")
+pathlib.Path(__file__).with_name("REQUIREMENTS.md").write_text("\n".join(md)+"\n",encoding="utf-8")
 print(len(rows),"sections")

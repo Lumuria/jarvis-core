@@ -75,9 +75,9 @@ class Settings:
     def load_or_create_token(self) -> str:
         p = self.data_dir / "admin.token"
         if p.exists():
-            return p.read_text().strip()
+            return p.read_text(encoding="utf-8").strip()
         tok = secrets.token_urlsafe(32)
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(tok)
         return tok
