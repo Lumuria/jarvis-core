@@ -1,0 +1,184 @@
+[
+ {
+  "id": 1,
+  "title": "Core identity",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Identity/honesty rules are in the system prompt sent to models. The 12 professional roles are not separate capabilities; they rely on the underlying model."
+ },
+ {
+  "id": 2,
+  "title": "Personality & communication",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Prompt enforces honesty + Arabic/English rules; memory search handles Arabic text (tested). Syrian-Arabic style quality is unverified until a real provider is connected."
+ },
+ {
+  "id": 3,
+  "title": "Central intelligence (Brain)",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Done: intent classification, memory retrieval, routing, bounded tool loop, conversation persistence, audit. Missing: task decomposition, delegation to agents, result validation, project-context awareness, health/budget awareness in prompts."
+ },
+ {
+  "id": 4,
+  "title": "Multi-model AI + router + cost control",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Done & tested with mocks: tier/cost-aware router, fallback, Anthropic/OpenAI/Gemini adapters, monthly budget guard, token+cost tracking. Missing: live verification of adapters (needs keys), per-provider limits, context-capacity routing, image/voice models, result-quality retry, pre-run cost approval prompts."
+ },
+ {
+  "id": 5,
+  "title": "Multi-agent ecosystem (10 agents)",
+  "phase": 2,
+  "status": "planned",
+  "notes": "Nothing running. Phase 2 will add real sub-agent execution with per-agent prompts, tool scopes and a QA verifier; simulated roles will be labelled as such."
+ },
+ {
+  "id": 6,
+  "title": "Control Center dashboard",
+  "phase": 3,
+  "status": "partial",
+  "notes": "Done: login, Command Center (live capability probe, host health), Chat, Memory Explorer, Tools & Approvals, Projects, Audit (+verify), Usage & Cost, Roadmap. Missing: Agents panel (needs P2), Automation Center (P8), remote system monitoring (P7)."
+ },
+ {
+  "id": 7,
+  "title": "WhatsApp integration",
+  "phase": 4,
+  "status": "planned",
+  "notes": "Not built. Needs Meta WhatsApp Business Cloud API credentials, a public HTTPS webhook, approved templates. Number is reserved in config (JARVIS_WHATSAPP_NUMBER)."
+ },
+ {
+  "id": 8,
+  "title": "Voice JARVIS",
+  "phase": 5,
+  "status": "planned",
+  "notes": "Not built. Push-to-talk first; needs STT/TTS provider choice."
+ },
+ {
+  "id": 9,
+  "title": "Computer use & browser automation",
+  "phase": 6,
+  "status": "partial",
+  "notes": "Done: sandboxed file list/read/write/delete with backups/trash and approval gates, stop switch, execution log. Missing: apps, browser, forms, dev-project automation, desktop companion."
+ },
+ {
+  "id": 10,
+  "title": "Persistent memory & knowledge",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Done & tested: 13 categories, FTS5 keyword retrieval, dedupe, versions, edit/delete, secret refusal, survives restart. Missing: semantic/vector search, knowledge relationships, per-project context resume, document object storage."
+ },
+ {
+  "id": 11,
+  "title": "Project management & scheduling",
+  "phase": 3,
+  "status": "partial",
+  "notes": "Done: projects, tasks, status, priority, progress. Missing: scheduler/reminders, deadline/blocker detection, daily/weekly summaries, calendar integration."
+ },
+ {
+  "id": 12,
+  "title": "IT infrastructure & monitoring",
+  "phase": 7,
+  "status": "partial",
+  "notes": "Done: local-host CPU/RAM/disk/uptime only. Missing: servers, network, NAS/Synology, Prometheus/Grafana, alerting & remediation workflow."
+ },
+ {
+  "id": 13,
+  "title": "Software development ecosystem",
+  "phase": 6,
+  "status": "planned",
+  "notes": "Not built as an agent workflow (inspect repo -> plan -> edit -> test -> report). Depends on P2 agents + P6 sandboxed shell."
+ },
+ {
+  "id": 14,
+  "title": "Business intelligence & operations",
+  "phase": 2,
+  "status": "planned",
+  "notes": "Not built. Document generation and BI agent planned after agents + file formats."
+ },
+ {
+  "id": 15,
+  "title": "Marketing & creative",
+  "phase": 2,
+  "status": "planned",
+  "notes": "Not built; text work will come via a marketing agent, image/video via optional tools."
+ },
+ {
+  "id": 16,
+  "title": "Documents, files & data",
+  "phase": 6,
+  "status": "partial",
+  "notes": "Done: read/write UTF-8 text in sandbox with backups. Missing: PDF/DOCX/XLSX/PPTX/images/archives, summarise/compare/convert pipelines."
+ },
+ {
+  "id": 17,
+  "title": "Automation engine (n8n)",
+  "phase": 8,
+  "status": "planned",
+  "notes": "Not built."
+ },
+ {
+  "id": 18,
+  "title": "Security, privacy & permissions",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Done & tested: L1/L2/L3 approvals bound to argument hash, exact-phrase L3 confirm, expiry, sandbox (symlink/.. safe), stop switch, bearer auth + rate limit, secret refusal/redaction, tamper-evident audit, untrusted-content wrapping, CSP headers. Missing: RBAC/multi-user, TLS (use reverse proxy), encryption at rest, secret vault, session management, retention controls."
+ },
+ {
+  "id": 19,
+  "title": "Proactive intelligence",
+  "phase": 8,
+  "status": "planned",
+  "notes": "Not built."
+ },
+ {
+  "id": 20,
+  "title": "System architecture & stack",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Built on FastAPI + SQLite + vanilla JS dashboard. Production target (PostgreSQL+pgvector, Redis, Next.js, LangGraph, Docker Compose, reverse proxy/HTTPS) is designed in docs/ARCHITECTURE.md but not built."
+ },
+ {
+  "id": 21,
+  "title": "Multi-platform experience",
+  "phase": 3,
+  "status": "partial",
+  "notes": "Responsive web UI done. Desktop companion, mobile app, WhatsApp, voice and cross-channel task tracking not built."
+ },
+ {
+  "id": 22,
+  "title": "Reliability & quality control",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Done: errors captured and surfaced, no silent fake fallback (offline stub is labelled), failures audited. Missing: QA agent, automated verification of generated work."
+ },
+ {
+  "id": 23,
+  "title": "User experience & command interface",
+  "phase": 3,
+  "status": "partial",
+  "notes": "Natural-language chat + /commands + dashboard. Intent-to-tool selection quality depends on a real model (untested here)."
+ },
+ {
+  "id": 24,
+  "title": "Implementation roadmap",
+  "phase": 1,
+  "status": "implemented",
+  "notes": "docs/ROADMAP.md: 8 phases with exit criteria. P1 complete; P3 partially."
+ },
+ {
+  "id": 25,
+  "title": "First startup procedure",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Live capability probe covers environment/provider/memory/security checks and states what is NOT available. Missing: automated initial project scaffolding and spoken/written intro flow."
+ },
+ {
+  "id": 26,
+  "title": "Final operating directives",
+  "phase": 1,
+  "status": "partial",
+  "notes": "Honesty/verification directives are enforced in code where possible (capability truth table, labelled offline mode, audit)."
+ }
+]

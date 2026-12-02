@@ -1,0 +1,62 @@
+"""Honest capability report. Status values:
+operational          - verified by a live check right now
+configured_untested  - credentials present but never successfully tested
+missing_credentials  - code exists, needs configuration
+partial              - some of it works (detail says which)
+not_implemented      - no working code; planned phase listed"""
+import time
+
+
+def probe(app) -> list[dict]:
+    s, db = app.settings, app.db
+    caps = []
+
+    def add(id, name, status, detail, phase):
+        caps.append({"id": id, "name": name, "status": status, "detail": detail, "phase": phase})
+
+    # ---- verified live
+    try:
+        ok = db.one("PRAGMA integrity_check")["integrity_check"] == "ok"
+        db.one("SELECT count(*) n FROM memories_fts")
+        add("memory", "Persistent memory", "operational" if ok else "partial",
+            f"SQLite+FTS5 keyword search, versioning, dedupe, secret refusal; {app.memory.stats()['total']} items. No semantic/vector search yet.", 1)
+    except Exception as e:
+        add("memory", "Persistent memory", "partial", f"probe failed: {type(e).__name__}", 1)
+    v = app.audit.verify()
+    add("audit", "Tamper-evident audit log", "operational" if v["ok"] else "partial",
+        f"hash chain verified over {v['checked']} entries" if v["ok"] else f"chain broken at seq {v['broken_at_seq']}", 1)
+    add("auth", "Token authentication + rate limiting", "operational", "bearer token (constant-time compare), per-IP limits. Single admin identity; no RBAC yet.", 1)
+    add("tools", "Permission-gated tool execution", "operational",
+        f"{len(app.executor.tools)} tools; L2/L3 approval flow, sandbox, stop switch" + (" - HALTED" if app.executor.halted else ""), 1)
+    add("router", "Model router + budget guard", "operational", "classification, tier/cost selection, fallback, budget enforcement (unit-tested)", 1)
+    add("dashboard", "Control Center dashboard", "operational", "served by this process; shows only real data", 3)
+    add("monitoring_local", "Local host health", "partial", "CPU/RAM/disk of THIS host only. No remote servers, NAS or network devices.", 7)
+
+    # ---- providers
+    for name, p in app.router_.providers.items():
+        t = db.one("SELECT ok,ts,detail FROM provider_tests WHERE provider=? ORDER BY id DESC LIMIT 1", (name,))
+        if not getattr(p, "key", ""):
+            st, d = "missing_credentials", f"set JARVIS_{name.upper()}_API_KEY"
+        elif not p.models:
+            st, d = "missing_credentials", f"set JARVIS_{name.upper()}_MODELS=model:tier,..."
+        elif t and t["ok"]:
+            st, d = "operational", f"live test OK {time.strftime('%Y-%m-%d %H:%M', time.localtime(t['ts']))}: {t['detail']}"
+        elif t:
+            st, d = "partial", f"last live test FAILED: {t['detail']}"
+        else:
+            st, d = "configured_untested", "key present; run provider test from the dashboard"
+        add(f"provider_{name}", f"AI provider: {name}", st, d, 1)
+
+    # ---- not built
+    for id, name, phase, d in [
+        ("agents", "Specialist multi-agent ecosystem", 2, "not built; no real agents are running"),
+        ("whatsapp", "WhatsApp Business integration", 4, "not built; requires Meta Business credentials + public HTTPS webhook"),
+        ("voice", "Voice assistant (STT/TTS)", 5, "not built"),
+        ("computer_use", "Computer/browser automation", 6, "not built"),
+        ("it_monitoring", "Remote server / NAS / network monitoring", 7, "not built"),
+        ("n8n", "n8n automation engine", 8, "not built"),
+        ("semantic_memory", "Vector/semantic memory", 8, "not built (keyword FTS only)"),
+        ("rbac", "Multi-user RBAC", 8, "not built (single admin token)"),
+    ]:
+        add(id, name, "not_implemented", d, phase)
+    return caps

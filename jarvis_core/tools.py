@@ -1,0 +1,266 @@
+"""Secure tool execution.
+- Every tool declares a permission level (1 autonomous, 2 approval, 3 strict approval) matching spec section 18.
+- Level 2/3 calls NEVER run directly: they create an approval bound to a hash of the exact arguments.
+- Filesystem tools are confined to sandbox roots (realpath check defeats ../ and symlink escapes).
+- Destructive ops back up / move to trash. A global halt switch blocks all execution.
+- Every request/decision/execution is audited. Results are size-capped."""
+from __future__ import annotations
+import ast
+import hashlib
+import json
+import operator
+import os
+import secrets
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .monitoring import system_snapshot
+
+MAX_OUT = 20000
+
+
+class ToolError(Exception):
+    pass
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    level: int
+    schema: dict  # arg -> {"type": "string|integer|boolean", "required": bool}
+    handler: Callable
+
+
+# ---------------------------------------------------------------- sandbox
+class Sandbox:
+    def __init__(self, roots: list[Path]):
+        self.roots = [Path(os.path.realpath(r)) for r in roots]
+
+    def resolve(self, p: str) -> Path:
+        if "\x00" in p:
+            raise ToolError("invalid path")
+        cand = Path(p)
+        if not cand.is_absolute():
+            cand = self.roots[0] / cand
+        real = Path(os.path.realpath(cand))
+        if not any(real == r or r in real.parents for r in self.roots):
+            raise ToolError("path is outside the allowed sandbox")
+        return real
+
+
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.Pow: operator.pow, ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv, ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+
+def _safe_eval(node):
+    if isinstance(node, ast.Expression):
+        return _safe_eval(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+        l, r = _safe_eval(node.left), _safe_eval(node.right)
+        if isinstance(node.op, ast.Pow) and abs(r) > 100:
+            raise ToolError("exponent too large")
+        return _OPS[type(node.op)](l, r)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_safe_eval(node.operand))
+    raise ToolError("unsupported expression")
+
+
+# ---------------------------------------------------------------- executor
+class ToolExecutor:
+    def __init__(self, settings, db, audit, memory):
+        self.settings, self.db, self.audit, self.memory = settings, db, audit, memory
+        self.sandbox = Sandbox(settings.sandbox_roots)
+        self.halted = False
+        self.tools: dict[str, Tool] = {}
+        self._register_builtin()
+
+    # -- registry
+    def register(self, t: Tool):
+        self.tools[t.name] = t
+
+    def _register_builtin(self):
+        S = lambda req=True: {"type": "string", "required": req}
+        self.register(Tool("calc", "Evaluate an arithmetic expression.", 1, {"expression": S()}, self._calc))
+        self.register(Tool("system_info", "Local host CPU load, memory, disk, uptime.", 1, {}, self._sysinfo))
+        self.register(Tool("fs_list", "List a directory inside the sandbox.", 1, {"path": S(False)}, self._fs_list))
+        self.register(Tool("fs_read", "Read a text file inside the sandbox (max 200KB).", 1, {"path": S()}, self._fs_read))
+        self.register(Tool("memory_search", "Search persistent memory.", 1, {"query": S()}, self._mem_search))
+        self.register(Tool("memory_add", "Store a fact in persistent memory.", 1,
+                           {"content": S(), "category": S(False), "project": S(False)}, self._mem_add))
+        self.register(Tool("fs_write", "Create/overwrite a file in the sandbox (existing file is backed up).", 2,
+                           {"path": S(), "content": S(), "overwrite": {"type": "boolean", "required": False}}, self._fs_write))
+        self.register(Tool("fs_delete", "Delete a sandbox file (moved to trash, recoverable).", 3, {"path": S()}, self._fs_delete))
+
+    def describe(self) -> list[dict]:
+        return [{"name": t.name, "description": t.description, "level": t.level, "args": t.schema} for t in self.tools.values()]
+
+    # -- validation
+    @staticmethod
+    def _validate(t: Tool, args: dict):
+        if not isinstance(args, dict):
+            raise ToolError("args must be an object")
+        extra = set(args) - set(t.schema)
+        if extra:
+            raise ToolError(f"unknown arguments: {sorted(extra)}")
+        for k, spec in t.schema.items():
+            if k not in args:
+                if spec.get("required"):
+                    raise ToolError(f"missing argument: {k}")
+                continue
+            ty = {"string": str, "integer": int, "boolean": bool}[spec["type"]]
+            if not isinstance(args[k], ty) or (ty is int and isinstance(args[k], bool)):
+                raise ToolError(f"argument '{k}' must be {spec['type']}")
+
+    @staticmethod
+    def _ahash(tool, args):
+        return hashlib.sha256(json.dumps([tool, args], sort_keys=True).encode()).hexdigest()
+
+    # -- public API
+    def execute(self, tool: str, args: dict, source: str = "user") -> dict:
+        t = self.tools.get(tool)
+        if not t:
+            return {"status": "error", "error": f"unknown tool '{tool}'"}
+        if self.halted:
+            self.audit.log(source, "tool.blocked_halted", {"tool": tool}, ok=False)
+            return {"status": "error", "error": "execution halted by stop switch"}
+        try:
+            self._validate(t, args)
+        except ToolError as e:
+            self.audit.log(source, "tool.invalid", {"tool": tool, "error": str(e)}, ok=False)
+            return {"status": "error", "error": str(e)}
+        if t.level == 1:
+            return self._run(t, args, source)
+        aid = secrets.token_urlsafe(6)
+        now = time.time()
+        self.db.execute("INSERT INTO approvals(id,tool,args_json,args_hash,level,status,source,requested,expires) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (aid, tool, json.dumps(args), self._ahash(tool, args), t.level, "pending", source, now, now + self.settings.approval_ttl_s))
+        self.audit.log(source, "approval.requested", {"id": aid, "tool": tool, "level": t.level, "args": args})
+        return {"status": "pending_approval", "approval_id": aid, "level": t.level,
+                "message": f"Level {t.level} action requires approval" + (f"; confirm with text 'APPROVE {aid}'" if t.level == 3 else "")}
+
+    def approve(self, aid: str, confirm_text: str = "", actor="user") -> dict:
+        a = self.db.one("SELECT * FROM approvals WHERE id=?", (aid,))
+        if not a:
+            return {"status": "error", "error": "unknown approval"}
+        if a["status"] != "pending":
+            return {"status": "error", "error": f"approval is {a['status']}"}
+        if time.time() > a["expires"]:
+            self.db.execute("UPDATE approvals SET status='expired',decided=? WHERE id=?", (time.time(), aid))
+            self.audit.log(actor, "approval.expired", {"id": aid}, ok=False)
+            return {"status": "error", "error": "approval expired"}
+        if a["level"] >= 3 and confirm_text != f"APPROVE {aid}":
+            return {"status": "error", "error": f"Level 3 requires confirm_text exactly 'APPROVE {aid}'"}
+        t = self.tools[a["tool"]]
+        args = json.loads(a["args_json"])
+        if self._ahash(a["tool"], args) != a["args_hash"]:
+            self.db.execute("UPDATE approvals SET status='rejected',decided=? WHERE id=?", (time.time(), aid))
+            self.audit.log(actor, "approval.tamper_detected", {"id": aid}, ok=False)
+            return {"status": "error", "error": "arguments changed since request"}
+        if self.halted:
+            return {"status": "error", "error": "execution halted by stop switch"}
+        self.db.execute("UPDATE approvals SET status='approved',decided=? WHERE id=?", (time.time(), aid))
+        self.audit.log(actor, "approval.approved", {"id": aid, "tool": a["tool"]})
+        res = self._run(t, args, f"approved:{a['source']}")
+        self.db.execute("UPDATE approvals SET result_json=? WHERE id=?", (json.dumps(res, default=str)[:MAX_OUT], aid))
+        return res
+
+    def reject(self, aid: str, actor="user") -> dict:
+        a = self.db.one("SELECT status FROM approvals WHERE id=?", (aid,))
+        if not a or a["status"] != "pending":
+            return {"status": "error", "error": "no pending approval with that id"}
+        self.db.execute("UPDATE approvals SET status='rejected',decided=? WHERE id=?", (time.time(), aid))
+        self.audit.log(actor, "approval.rejected", {"id": aid})
+        return {"status": "rejected"}
+
+    def list_approvals(self, status=None):
+        rows = self.db.query("SELECT id,tool,args_json,level,status,source,requested,expires,decided FROM approvals"
+                             + (" WHERE status=?" if status else "") + " ORDER BY requested DESC LIMIT 100", (status,) if status else ())
+        now = time.time()
+        for r in rows:
+            if r["status"] == "pending" and now > r["expires"]:
+                r["status"] = "expired"
+        return rows
+
+    def set_halt(self, halted: bool, actor="user"):
+        self.halted = halted
+        self.audit.log(actor, "system.halt" if halted else "system.resume", {})
+
+    def _run(self, t: Tool, args: dict, source: str) -> dict:
+        try:
+            out = t.handler(args)
+            s = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)
+            truncated = len(s) > MAX_OUT
+            self.audit.log(source, "tool.executed", {"tool": t.name, "args": args, "truncated": truncated})
+            return {"status": "completed", "tool": t.name, "result": s[:MAX_OUT], "truncated": truncated}
+        except ToolError as e:
+            self.audit.log(source, "tool.failed", {"tool": t.name, "error": str(e)}, ok=False)
+            return {"status": "error", "error": str(e)}
+        except Exception as e:  # never leak stack traces to callers
+            self.audit.log(source, "tool.failed", {"tool": t.name, "error": type(e).__name__}, ok=False)
+            return {"status": "error", "error": f"{type(e).__name__} while running tool"}
+
+    # -- handlers
+    def _calc(self, a):
+        try:
+            return str(_safe_eval(ast.parse(a["expression"], mode="eval")))
+        except (SyntaxError, ZeroDivisionError, OverflowError) as e:
+            raise ToolError(f"cannot evaluate: {type(e).__name__}")
+
+    def _sysinfo(self, a):
+        return system_snapshot([str(self.settings.data_dir)])
+
+    def _fs_list(self, a):
+        p = self.sandbox.resolve(a.get("path", "."))
+        if not p.is_dir():
+            raise ToolError("not a directory")
+        return [{"name": c.name, "type": "dir" if c.is_dir() else "file", "size": c.stat().st_size if c.is_file() else None}
+                for c in sorted(p.iterdir())[:500]]
+
+    def _fs_read(self, a):
+        p = self.sandbox.resolve(a["path"])
+        if not p.is_file():
+            raise ToolError("not a file")
+        if p.stat().st_size > 200_000:
+            raise ToolError("file too large (max 200KB)")
+        try:
+            return p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raise ToolError("not a UTF-8 text file")
+
+    def _fs_write(self, a):
+        p = self.sandbox.resolve(a["path"])
+        if p.exists():
+            if not a.get("overwrite"):
+                raise ToolError("file exists; pass overwrite=true")
+            bdir = self.settings.data_dir / "backups"
+            bdir.mkdir(exist_ok=True)
+            shutil.copy2(p, bdir / f"{int(time.time())}_{p.name}")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".jarvis-tmp")
+        tmp.write_text(a["content"], encoding="utf-8")
+        os.replace(tmp, p)
+        return f"wrote {len(a['content'])} chars to {p.name}"
+
+    def _fs_delete(self, a):
+        p = self.sandbox.resolve(a["path"])
+        if p in self.sandbox.roots:
+            raise ToolError("refusing to delete a sandbox root")
+        if not p.is_file():
+            raise ToolError("only single files can be deleted")
+        tdir = self.settings.data_dir / "trash"
+        tdir.mkdir(exist_ok=True)
+        dest = tdir / f"{int(time.time())}_{p.name}"
+        shutil.move(str(p), dest)
+        return f"moved to trash as {dest.name}"
+
+    def _mem_search(self, a):
+        return [{"id": m["id"], "category": m["category"], "content": m["content"]} for m in self.memory.search(a["query"], limit=10)]
+
+    def _mem_add(self, a):
+        return self.memory.add(a["content"], a.get("category", "general"), a.get("project"), actor="tool")

@@ -1,0 +1,280 @@
+"""HTTP API + static dashboard. All /api routes except /api/health require the bearer token."""
+from __future__ import annotations
+import hmac
+import json
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import capabilities
+from .audit import Audit
+from .brain import Brain
+from .config import Settings
+from .db import Database
+from .memory import CATEGORIES, MemoryRefused, MemoryStore
+from .monitoring import system_snapshot
+from .router import AnthropicProvider, GeminiProvider, ModelSpec, OpenAIProvider, Router
+from .tools import ToolExecutor
+
+STATIC = Path(__file__).parent / "static"
+REQ_JSON = Path(__file__).resolve().parent.parent / "docs" / "requirements.json"
+
+
+class Limiter:
+    def __init__(self):
+        self.hits = defaultdict(deque)
+
+    def check(self, key, limit, window=60.0) -> bool:
+        now, q = time.time(), self.hits[key]
+        while q and now - q[0] > window:
+            q.popleft()
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        return True
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=20000)
+    project: str | None = Field(None, max_length=100)
+    conversation_id: str | None = Field(None, max_length=40)
+
+
+class MemIn(BaseModel):
+    content: str = Field(min_length=1, max_length=20000)
+    category: str = "general"
+    project: str | None = None
+
+
+class MemUpd(BaseModel):
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class ToolIn(BaseModel):
+    tool: str
+    args: dict = {}
+
+
+class ApproveIn(BaseModel):
+    confirm_text: str = ""
+
+
+class HaltIn(BaseModel):
+    halt: bool
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = ""
+
+
+class TaskIn(BaseModel):
+    project: str
+    title: str = Field(min_length=1, max_length=300)
+    priority: int = Field(2, ge=1, le=3)
+    due: str | None = None
+
+
+class TaskUpd(BaseModel):
+    status: str | None = None
+    title: str | None = None
+    priority: int | None = Field(None, ge=1, le=3)
+
+
+def build_providers(s: Settings, transport=None):
+    def specs(name, models):
+        return [ModelSpec(name, m, t) for m, t in models]
+    return [AnthropicProvider(s.anthropic_key, s.anthropic_base, specs("anthropic", s.anthropic_models), transport),
+            OpenAIProvider(s.openai_key, s.openai_base, specs("openai", s.openai_models), transport),
+            GeminiProvider(s.gemini_key, s.gemini_base, specs("gemini", s.gemini_models), transport)]
+
+
+def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
+    s = settings or Settings.from_env()
+    app = FastAPI(title="J.A.R.V.I.S. Core", docs_url=None, redoc_url=None, openapi_url=None)
+    app.settings = s
+    app.db = Database(s.db_path)
+    app.audit = Audit(app.db)
+    app.memory = MemoryStore(app.db, app.audit)
+    app.router_ = Router(providers if providers is not None else build_providers(s), app.db, s, app.audit)
+    app.executor = ToolExecutor(s, app.db, app.audit, app.memory)
+    app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit)
+    limiter = Limiter()
+    app.audit.log("system", "system.start", {"providers": [n for n, p in app.router_.providers.items() if p.available()]})
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def auth(request: Request):
+        ip = request.client.host if request.client else "?"
+        if not limiter.check(("req", ip), s.rate_limit_per_min):
+            raise HTTPException(429, "rate limit exceeded")
+        h = request.headers.get("authorization", "")
+        tok = h[7:] if h.lower().startswith("bearer ") else ""
+        if not hmac.compare_digest(tok.encode(), s.token.encode()):
+            if not limiter.check(("fail", ip), 10):
+                raise HTTPException(429, "too many failed attempts")
+            app.audit.log("anonymous", "auth.failed", {"ip": ip}, ok=False)
+            raise HTTPException(401, "invalid or missing token")
+
+    A = [Depends(auth)]
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    @app.get("/api/status", dependencies=A)
+    def status():
+        caps = capabilities.probe(app)
+        counts = {}
+        for c in caps:
+            counts[c["status"]] = counts.get(c["status"], 0) + 1
+        return {"halted": app.executor.halted, "capabilities": caps, "counts": counts,
+                "system": system_snapshot([str(s.data_dir)]), "memory": app.memory.stats(),
+                "usage": app.router_.usage_summary(), "pending_approvals": len(app.executor.list_approvals("pending")),
+                "offline_mode": not any(p.available() for p in app.router_.providers.values())}
+
+    @app.post("/api/chat", dependencies=A)
+    async def chat(b: ChatIn):
+        return await app.brain.handle(b.message, b.project, b.conversation_id)
+
+    @app.get("/api/conversations/{cid}", dependencies=A)
+    def conv(cid: str):
+        return app.db.query("SELECT role,content,ts,meta FROM messages WHERE conv_id=? ORDER BY id", (cid,))
+
+    # ---- memory
+    @app.get("/api/memory", dependencies=A)
+    def mem_list(q: str = "", category: str | None = None, project: str | None = None, limit: int = 50):
+        return {"items": app.memory.search(q, category, project, limit), "categories": CATEGORIES}
+
+    @app.post("/api/memory", dependencies=A)
+    def mem_add(b: MemIn):
+        try:
+            return app.memory.add(b.content, b.category, b.project)
+        except MemoryRefused as e:
+            raise HTTPException(422, str(e))
+
+    @app.patch("/api/memory/{mid}", dependencies=A)
+    def mem_upd(mid: int, b: MemUpd):
+        try:
+            return app.memory.update(mid, b.content)
+        except KeyError:
+            raise HTTPException(404, "not found")
+        except MemoryRefused as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete("/api/memory/{mid}", dependencies=A)
+    def mem_del(mid: int):
+        if not app.memory.delete(mid):
+            raise HTTPException(404, "not found")
+        return {"deleted": True}
+
+    @app.get("/api/memory/{mid}/versions", dependencies=A)
+    def mem_ver(mid: int):
+        return app.memory.versions(mid)
+
+    # ---- tools & approvals
+    @app.get("/api/tools", dependencies=A)
+    def tools():
+        return app.executor.describe()
+
+    @app.post("/api/tools/execute", dependencies=A)
+    def tool_exec(b: ToolIn):
+        return app.executor.execute(b.tool, b.args, source="user")
+
+    @app.get("/api/approvals", dependencies=A)
+    def approvals(status: str | None = None):
+        return app.executor.list_approvals(status)
+
+    @app.post("/api/approvals/{aid}/approve", dependencies=A)
+    def approve(aid: str, b: ApproveIn):
+        return app.executor.approve(aid, b.confirm_text)
+
+    @app.post("/api/approvals/{aid}/reject", dependencies=A)
+    def reject(aid: str):
+        return app.executor.reject(aid)
+
+    @app.post("/api/stop", dependencies=A)
+    def stop(b: HaltIn):
+        app.executor.set_halt(b.halt)
+        return {"halted": app.executor.halted}
+
+    # ---- audit / usage / providers
+    @app.get("/api/audit", dependencies=A)
+    def audit(limit: int = 100, action: str | None = None, actor: str | None = None):
+        return app.audit.list(limit, action, actor)
+
+    @app.get("/api/audit/verify", dependencies=A)
+    def audit_verify():
+        return app.audit.verify()
+
+    @app.get("/api/usage", dependencies=A)
+    def usage():
+        return app.router_.usage_summary()
+
+    @app.post("/api/providers/{name}/test", dependencies=A)
+    async def ptest(name: str):
+        return await app.router_.test_provider(name)
+
+    # ---- projects
+    @app.get("/api/projects", dependencies=A)
+    def projects():
+        ps = app.db.query("SELECT * FROM projects ORDER BY created DESC")
+        for p in ps:
+            c = app.db.one("SELECT COUNT(*) n, SUM(status='done') d FROM tasks WHERE project=?", (p["name"],))
+            p["tasks"], p["done"] = c["n"], c["d"] or 0
+        return ps
+
+    @app.post("/api/projects", dependencies=A)
+    def project_add(b: ProjectIn):
+        try:
+            app.db.execute("INSERT INTO projects(name,description,created) VALUES(?,?,?)", (b.name, b.description, time.time()))
+        except Exception:
+            raise HTTPException(409, "project exists")
+        app.audit.log("user", "project.create", {"name": b.name})
+        return {"ok": True}
+
+    @app.get("/api/tasks", dependencies=A)
+    def tasks(project: str | None = None):
+        return app.db.query("SELECT * FROM tasks" + (" WHERE project=?" if project else "") + " ORDER BY status='done', priority, id",
+                            (project,) if project else ())
+
+    @app.post("/api/tasks", dependencies=A)
+    def task_add(b: TaskIn):
+        if not app.db.one("SELECT 1 FROM projects WHERE name=?", (b.project,)):
+            raise HTTPException(404, "unknown project")
+        now = time.time()
+        cur = app.db.execute("INSERT INTO tasks(project,title,priority,due,created,updated) VALUES(?,?,?,?,?,?)",
+                             (b.project, b.title, b.priority, b.due, now, now))
+        app.audit.log("user", "task.create", {"id": cur.lastrowid, "project": b.project})
+        return {"id": cur.lastrowid}
+
+    @app.patch("/api/tasks/{tid}", dependencies=A)
+    def task_upd(tid: int, b: TaskUpd):
+        if b.status and b.status not in ("todo", "doing", "done", "blocked"):
+            raise HTTPException(422, "bad status")
+        if not app.db.one("SELECT 1 FROM tasks WHERE id=?", (tid,)):
+            raise HTTPException(404, "not found")
+        for col, val in (("status", b.status), ("title", b.title), ("priority", b.priority)):
+            if val is not None:
+                app.db.execute(f"UPDATE tasks SET {col}=?, updated=? WHERE id=?", (val, time.time(), tid))
+        app.audit.log("user", "task.update", {"id": tid})
+        return {"ok": True}
+
+    @app.get("/api/requirements", dependencies=A)
+    def requirements():
+        return json.loads(REQ_JSON.read_text()) if REQ_JSON.exists() else []
+
+    app.mount("/", StaticFiles(directory=STATIC, html=True), name="ui")
+    return app

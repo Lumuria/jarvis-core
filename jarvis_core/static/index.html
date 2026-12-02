@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S. Control Center</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="login" class="login">
+  <form id="loginForm" class="panel login-box">
+    <div class="logo">J.A.R.V.I.S.</div>
+    <p class="muted">Enter the admin token (file <code>data/admin.token</code>).</p>
+    <input id="tokenInput" type="password" autocomplete="off" placeholder="Admin token" required>
+    <button type="submit">Authenticate</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+<div id="app" class="hidden">
+  <header>
+    <div class="logo">J.A.R.V.I.S.</div>
+    <nav id="nav"></nav>
+    <div class="hdr-right">
+      <span id="modeBadge" class="badge"></span>
+      <button id="haltBtn" class="danger"></button>
+      <button id="logoutBtn" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main id="view"></main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+"""SQLite persistence (WAL + FTS5). Production target is PostgreSQL; see docs/ARCHITECTURE.md."""
+from __future__ import annotations
+import sqlite3
+import threading
+from contextlib import contextmanager
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS memories(
+  id INTEGER PRIMARY KEY, category TEXT NOT NULL, project TEXT, content TEXT NOT NULL,
+  norm_hash TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mem_hash ON memories(norm_hash);
+CREATE TABLE IF NOT EXISTS memory_versions(
+  id INTEGER PRIMARY KEY, memory_id INTEGER NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, changed REAL NOT NULL);
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, category, project);
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY, conv_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts REAL NOT NULL, meta TEXT);
+CREATE INDEX IF NOT EXISTS ix_msg_conv ON messages(conv_id, id);
+CREATE TABLE IF NOT EXISTS usage(
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+  tokens_in INTEGER, tokens_out INTEGER, cost_usd REAL, project TEXT, ok INTEGER NOT NULL, offline INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE TABLE IF NOT EXISTS provider_tests(id INTEGER PRIMARY KEY, provider TEXT, ts REAL, ok INTEGER, detail TEXT);
+CREATE TABLE IF NOT EXISTS approvals(
+  id TEXT PRIMARY KEY, tool TEXT NOT NULL, args_json TEXT NOT NULL, args_hash TEXT NOT NULL, level INTEGER NOT NULL,
+  status TEXT NOT NULL, source TEXT NOT NULL, requested REAL NOT NULL, expires REAL NOT NULL,
+  decided REAL, result_json TEXT);
+CREATE TABLE IF NOT EXISTS audit(
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+  ok INTEGER NOT NULL, detail TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS projects(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT, status TEXT NOT NULL DEFAULT 'active', created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'todo',
+  priority INTEGER NOT NULL DEFAULT 2, due TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+"""
+
+
+class Database:
+    def __init__(self, path):
+        self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.lock = threading.RLock()
+        self._depth = 0
+        with self.lock:
+            self.conn.executescript(SCHEMA)
+
+    def execute(self, sql, params=()):
+        with self.lock:
+            return self.conn.execute(sql, params)
+
+    def query(self, sql, params=()) -> list[dict]:
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def one(self, sql, params=()):
+        rows = self.query(sql, params)
+        return rows[0] if rows else None
+
+    @contextmanager
+    def tx(self):
+        with self.lock:
+            if self._depth:
+                yield
+                return
+            self.conn.execute("BEGIN IMMEDIATE")
+            self._depth = 1
+            try:
+                yield
+                self.conn.execute("COMMIT")
+            except BaseException:
+                self.conn.execute("ROLLBACK")
+                raise
+            finally:
+                self._depth = 0
