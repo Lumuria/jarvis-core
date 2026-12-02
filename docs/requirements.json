@@ -52,8 +52,8 @@
   "id": 8,
   "title": "Voice JARVIS",
   "phase": 5,
-  "status": "planned",
-  "notes": "Not built. Push-to-talk first; needs STT/TTS provider choice."
+  "status": "partial",
+  "notes": "Done (browser-based): push-to-talk via browser speech recognition, read-aloud via browser/Windows voices (English + Arabic if an Arabic voice is installed), sound effects. Missing: wake word, real-time interruptible conversation, server-side STT/TTS, voice via WhatsApp."
  },
  {
   "id": 9,

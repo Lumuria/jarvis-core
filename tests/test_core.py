@@ -352,8 +352,9 @@ def test_security_headers(make_app):
 def test_capabilities_do_not_overclaim(make_app):
     _, c = make_app()
     caps = {x["id"]: x for x in c.get("/api/status").json()["capabilities"]}
-    for k in ["agents", "whatsapp", "voice", "computer_use", "it_monitoring", "n8n", "semantic_memory"]:
+    for k in ["agents", "whatsapp", "computer_use", "it_monitoring", "n8n", "semantic_memory"]:
         assert caps[k]["status"] == "not_implemented", k
+    assert caps["voice"]["status"] == "partial"  # browser-only, never reported as operational
     assert caps["memory"]["status"] == "operational" and caps["audit"]["status"] == "operational"
     assert c.get("/api/status").json()["offline_mode"] is True
 

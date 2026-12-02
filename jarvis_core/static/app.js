@@ -30,6 +30,59 @@ async function api(path, opts = {}) {
 }
 function logout() { sessionStorage.removeItem("jt"); TOKEN = ""; $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
 
+
+// ---------------------------------------------------------------- Voice & sound (browser features)
+// Read-aloud uses the browser/Windows voices. Push-to-talk uses the browser's speech recognition
+// (in Chrome/Edge this sends audio to the browser vendor's servers). Nothing is recorded unless you hold the button.
+const PREF = {
+  get: (k, d) => { try { const v = localStorage.getItem("jv_" + k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
+  set: (k, v) => { try { localStorage.setItem("jv_" + k, JSON.stringify(v)); } catch (_) {} },
+};
+let audioCtx = null;
+function beep(kind) {
+  if (!PREF.get("sound", true)) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const seqs = { send: [[500, 0.05]], reply: [[660, 0.08], [880, 0.1]], approval: [[520, 0.1], [520, 0.1], [780, 0.14]], error: [[220, 0.22]] };
+    let t = audioCtx.currentTime;
+    for (const [f, d] of seqs[kind] || []) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + d + 0.02); t += d + 0.03;
+    }
+  } catch (_) {}
+}
+const isArabic = (s) => /[؀-ۿ]/.test(s);
+if ("speechSynthesis" in window) speechSynthesis.getVoices(); // voices load asynchronously
+function speak(text) {
+  if (!("speechSynthesis" in window)) return "Speech is not supported in this browser.";
+  speechSynthesis.cancel();
+  const ar = isArabic(text), voices = speechSynthesis.getVoices();
+  const v = voices.find((x) => x.lang.toLowerCase().startsWith(ar ? "ar" : "en"));
+  if (ar && !v) return "No Arabic voice is installed in Windows (Settings > Time & language > Speech > Add voices).";
+  const u = new SpeechSynthesisUtterance(text.slice(0, 1500));
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : "en-US"; u.rate = PREF.get("rate", 1);
+  speechSynthesis.speak(u);
+  return "";
+}
+function makeMic(onText, onState) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  let rec = null;
+  return {
+    start() {
+      rec = new SR(); rec.lang = PREF.get("lang", "en-US"); rec.interimResults = true; rec.continuous = false;
+      rec.onresult = (e) => { let t = ""; for (const r of e.results) t += r[0].transcript; onText(t, e.results[e.results.length - 1].isFinal); };
+      rec.onerror = (e) => onState("error: " + e.error);
+      rec.onend = () => onState("idle");
+      try { rec.start(); onState("listening"); } catch (_) {}
+    },
+    stop() { try { rec && rec.stop(); } catch (_) {} },
+  };
+}
+
 const TABS = ["Command Center", "Chat", "Memory", "Tools & Approvals", "Projects", "Audit", "Usage & Cost", "Roadmap"];
 let tab = "Command Center", conv = null, timer = null;
 
@@ -94,21 +147,43 @@ async function cc() {
 // ---------------------------------------------------------------- Chat
 async function chat() {
   const msgs = h("div", { class: "msgs" }), input = h("textarea", { placeholder: "Message JARVIS...  (/help for commands)", style: "min-height:50px" }), proj = h("input", { placeholder: "project (optional)", style: "max-width:200px" });
+  const status = h("span", { class: "muted" });
   if (window._prefill) { input.value = window._prefill; window._prefill = ""; }
-  const add = (role, text, meta) => { msgs.append(h("div", { class: "msg " + role }, text, meta ? h("small", {}, meta) : null)); msgs.scrollTop = msgs.scrollHeight; };
+  const add = (role, text, meta) => {
+    const kids = [text];
+    if (meta) kids.push(h("small", {}, meta));
+    if (role === "assistant" && text) kids.push(h("button", { class: "sm ghost", style: "margin-top:6px", onclick: () => { status.textContent = speak(text); } }, "Speak"));
+    msgs.append(h("div", { class: "msg " + role }, ...kids)); msgs.scrollTop = msgs.scrollHeight;
+  };
   const send = async () => {
-    const m = input.value.trim(); if (!m) return; input.value = ""; add("user", m);
+    const m = input.value.trim(); if (!m) return; input.value = ""; add("user", m); beep("send");
     try {
       const r = await api("/chat", { method: "POST", body: { message: m, conversation_id: conv, project: proj.value || null } });
       conv = r.conversation_id;
       const meta = r.handled_by === "command" ? "command (no model)" : r.offline ? "OFFLINE STUB - not an AI" : r.error ? "error" : `${r.provider}/${r.model} - ${r.tokens.in}+${r.tokens.out} tokens - ${r.complexity}`;
       add("assistant", r.reply, meta + (r.tool_calls.length ? " - tools: " + r.tool_calls.map((t) => t.tool + ":" + t.status).join(", ") : ""));
-      if (r.pending_approvals.length) add("assistant", "Pending approval(s): " + r.pending_approvals.join(", ") + " - see Tools & Approvals.", "");
-    } catch (e) { add("assistant", "Error: " + e.message, ""); }
+      if (r.pending_approvals.length) { add("assistant", "Pending approval(s): " + r.pending_approvals.join(", ") + " - see Tools & Approvals.", ""); beep("approval"); }
+      else beep(r.error ? "error" : "reply");
+      if (PREF.get("autoread", false) && r.reply) status.textContent = speak(r.reply);
+    } catch (e) { add("assistant", "Error: " + e.message, ""); beep("error"); }
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  // voice controls
+  const micBtn = h("button", { id: "micBtn", title: "Hold to talk" }, "Hold to talk");
+  const mic = makeMic((t, fin) => { input.value = t; if (fin && PREF.get("autosend", false)) send(); },
+    (st) => { status.textContent = st === "listening" ? "Listening... release to stop" : st === "idle" ? "" : st; micBtn.classList.toggle("danger", st === "listening"); });
+  if (!mic) { micBtn.disabled = true; status.textContent = "Speech recognition is not supported in this browser (use Chrome or Edge)."; }
+  else {
+    const go = (ev) => { ev.preventDefault(); mic.start(); };
+    micBtn.addEventListener("mousedown", go); micBtn.addEventListener("touchstart", go);
+    ["mouseup", "mouseleave", "touchend"].forEach((e) => micBtn.addEventListener(e, () => mic.stop()));
+  }
+  const chk = (label, key, def) => h("label", { class: "row", style: "gap:4px;cursor:pointer" }, h("input", { type: "checkbox", style: "width:auto", checked: PREF.get(key, def) ? true : false, onchange: (e) => PREF.set(key, e.target.checked) }), label);
+  const lang = h("select", { style: "width:auto", onchange: (e) => PREF.set("lang", e.target.value) }, ...[["en-US", "English (US)"], ["ar-SY", "Arabic (Syria)"], ["ar-SA", "Arabic (Saudi)"]].map(([v, l]) => h("option", { value: v, selected: PREF.get("lang", "en-US") === v }, l)));
+  const voiceRow = h("div", { class: "row", style: "margin-top:8px" }, micBtn, "Mic language:", lang, chk("Auto-send after speaking", "autosend", false), chk("Read replies aloud", "autoread", false), chk("Sound effects", "sound", true),
+    h("button", { class: "sm ghost", onclick: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); } }, "Stop speaking"), status);
   if (conv) (await api("/conversations/" + conv)).forEach((m) => add(m.role, m.content));
-  $("#view").replaceChildren(h("div", { class: "panel chat" }, msgs, h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "grow" }, input), proj, h("button", { onclick: send }, "Send"))));
+  $("#view").replaceChildren(h("div", { class: "panel chat" }, msgs, h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "grow" }, input), proj, h("button", { onclick: send }, "Send")), voiceRow));
 }
 
 // ---------------------------------------------------------------- Memory

@@ -47,11 +47,13 @@ def probe(app) -> list[dict]:
             st, d = "configured_untested", "key present; run provider test from the dashboard"
         add(f"provider_{name}", f"AI provider: {name}", st, d, 1)
 
+    add("voice", "Voice (browser read-aloud + push-to-talk + sounds)", "partial",
+        "runs in the dashboard using browser features (needs Chrome/Edge; Arabic needs an Arabic Windows voice). No wake word, no real-time conversation, no server-side speech. Cannot be verified from the server.", 5)
+
     # ---- not built
     for id, name, phase, d in [
         ("agents", "Specialist multi-agent ecosystem", 2, "not built; no real agents are running"),
         ("whatsapp", "WhatsApp Business integration", 4, "not built; requires Meta Business credentials + public HTTPS webhook"),
-        ("voice", "Voice assistant (STT/TTS)", 5, "not built"),
         ("computer_use", "Computer/browser automation", 6, "not built"),
         ("it_monitoring", "Remote server / NAS / network monitoring", 7, "not built"),
         ("n8n", "n8n automation engine", 8, "not built"),
