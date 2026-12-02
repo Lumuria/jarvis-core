@@ -130,7 +130,7 @@ class OfflineProvider(Provider):
     async def complete(self, model, system, messages, max_tokens):
         last = messages[-1]["content"] if messages else ""
         txt = ("[OFFLINE MODE - no AI provider is configured, so this is NOT an AI-generated answer.]\n"
-               "Configure JARVIS_ANTHROPIC_API_KEY (or OpenAI/Gemini) to enable reasoning. "
+               "Open the AI Providers tab and add an API key to enable reasoning. "
                "Commands that work without a model: /remember, /recall, /tools, /help.\n"
                f"Received {len(last)} characters.")
         return Completion(txt, 0, 0, "offline", "offline-stub", offline=True)

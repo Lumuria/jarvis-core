@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from . import capabilities
 from .audit import Audit
 from .brain import Brain
-from .config import Settings
+from .config import PROVIDERS, Settings, parse_models
 from .db import Database
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
@@ -66,6 +66,11 @@ class ApproveIn(BaseModel):
 
 class HaltIn(BaseModel):
     halt: bool
+
+
+class ProviderIn(BaseModel):
+    api_key: str | None = Field(None, max_length=500)
+    models: str | None = Field(None, max_length=500)
 
 
 class ProjectIn(BaseModel):
@@ -226,6 +231,52 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     @app.post("/api/providers/{name}/test", dependencies=A)
     async def ptest(name: str):
         return await app.router_.test_provider(name)
+
+    # ---- AI provider settings (keys are write-only: never returned, logged or put in memory)
+    def _provider_view(n):
+        key = getattr(s, f"{n}_key"); models = getattr(s, f"{n}_models")
+        return {"name": n, "has_key": bool(key), "key_hint": ("..." + key[-4:]) if len(key) >= 12 else ("set" if key else ""),
+                "source": s.key_source.get(n), "models": ",".join(f"{m}:{t}" for m, t in models), "needs_models": not models}
+
+    def _apply_live(n):
+        p = app.router_.providers.get(n)
+        if p is None:
+            return
+        p.key = getattr(s, f"{n}_key")
+        p.models = [ModelSpec(n, m, t) for m, t in getattr(s, f"{n}_models")]
+
+    @app.get("/api/settings/providers", dependencies=A)
+    def prov_get():
+        return [_provider_view(n) for n in PROVIDERS]
+
+    @app.post("/api/settings/providers/{name}", dependencies=A)
+    def prov_set(name: str, b: ProviderIn):
+        if name not in PROVIDERS:
+            raise HTTPException(404, "unknown provider")
+        key = b.api_key.strip() if b.api_key is not None else None
+        if key is not None and (len(key) < 20 or any(c.isspace() for c in key)):
+            raise HTTPException(422, "that does not look like an API key (too short or contains spaces)")
+        try:
+            models = parse_models(b.models, strict=True) if b.models and b.models.strip() else None
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if key is None and models is None:
+            raise HTTPException(422, "nothing to save")
+        s.save_provider(name, key, models)
+        _apply_live(name)
+        app.audit.log("user", "provider.configure", {"provider": name, "key_changed": key is not None, "models_changed": models is not None})
+        return _provider_view(name)
+
+    @app.delete("/api/settings/providers/{name}", dependencies=A)
+    def prov_del(name: str):
+        if name not in PROVIDERS:
+            raise HTTPException(404, "unknown provider")
+        if s.key_source.get(name) == "env":
+            raise HTTPException(409, "this key comes from an environment variable; unset it and restart")
+        s.remove_provider_key(name)
+        _apply_live(name)
+        app.audit.log("user", "provider.key_removed", {"provider": name})
+        return _provider_view(name)
 
     # ---- projects
     @app.get("/api/projects", dependencies=A)

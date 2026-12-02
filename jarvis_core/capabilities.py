@@ -36,15 +36,15 @@ def probe(app) -> list[dict]:
     for name, p in app.router_.providers.items():
         t = db.one("SELECT ok,ts,detail FROM provider_tests WHERE provider=? ORDER BY id DESC LIMIT 1", (name,))
         if not getattr(p, "key", ""):
-            st, d = "missing_credentials", f"set JARVIS_{name.upper()}_API_KEY"
+            st, d = "missing_credentials", "add your API key in the AI Providers tab"
         elif not p.models:
-            st, d = "missing_credentials", f"set JARVIS_{name.upper()}_MODELS=model:tier,..."
+            st, d = "missing_credentials", "key saved; add model names (model-id:tier) in the AI Providers tab"
         elif t and t["ok"]:
             st, d = "operational", f"live test OK {time.strftime('%Y-%m-%d %H:%M', time.localtime(t['ts']))}: {t['detail']}"
         elif t:
             st, d = "partial", f"last live test FAILED: {t['detail']}"
         else:
-            st, d = "configured_untested", "key present; run provider test from the dashboard"
+            st, d = "configured_untested", "key present; press Test (AI Providers tab)"
         add(f"provider_{name}", f"AI provider: {name}", st, d, 1)
 
     add("voice", "Voice (browser read-aloud + push-to-talk + sounds)", "partial",

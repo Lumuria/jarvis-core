@@ -83,7 +83,7 @@ function makeMic(onText, onState) {
   };
 }
 
-const TABS = ["Command Center", "Chat", "Memory", "Tools & Approvals", "Projects", "Audit", "Usage & Cost", "Roadmap"];
+const TABS = ["Command Center", "Chat", "AI Providers", "Memory", "Tools & Approvals", "Projects", "Audit", "Usage & Cost", "Roadmap"];
 let tab = "Command Center", conv = null, timer = null;
 
 function boot() {
@@ -91,7 +91,7 @@ function boot() {
   const nav = $("#nav"); nav.replaceChildren();
   TABS.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", onclick: () => { tab = t; boot(); } }, t)));
   clearInterval(timer);
-  const views = { "Command Center": cc, Chat: chat, Memory: memory, "Tools & Approvals": tools, Projects: projects, Audit: audit, "Usage & Cost": usage, Roadmap: roadmap };
+  const views = { "Command Center": cc, Chat: chat, "AI Providers": providersTab, Memory: memory, "Tools & Approvals": tools, Projects: projects, Audit: audit, "Usage & Cost": usage, Roadmap: roadmap };
   views[tab]().catch((e) => $("#view").replaceChildren(h("div", { class: "panel err" }, e.message)));
   refreshHeader();
 }
@@ -123,7 +123,7 @@ async function cc() {
         stat("Needs setup / untested", (c.missing_credentials || 0) + (c.configured_untested || 0) + (c.partial || 0), "credentials or partial"),
         stat("Not implemented", c.not_implemented || 0, "planned, not running"),
         stat("Pending approvals", s.pending_approvals, s.halted ? "EXECUTION HALTED" : "execution enabled")),
-      s.offline_mode ? h("div", { class: "panel pending" }, h("b", {}, "No AI provider configured. "), "Chat answers are NOT AI-generated. Set ", h("code", {}, "JARVIS_ANTHROPIC_API_KEY"), " (or OpenAI/Gemini key + models), restart, then press Test on the provider below.") : null,
+      s.offline_mode ? h("div", { class: "panel pending" }, h("b", {}, "No AI provider configured. "), "Chat answers are NOT AI-generated. ", h("button", { class: "sm", onclick: () => { tab = "AI Providers"; boot(); } }, "Add an API key")) : null,
       h("div", { class: "grid g2" },
         h("div", { class: "panel" }, h("h3", {}, "Local host health"), h("p", { class: "muted" }, sys.scope),
           sys.memory ? meter(`Memory (${bytes(sys.memory.total - sys.memory.available)} / ${bytes(sys.memory.total)})`, sys.memory.used_pct) : null,
@@ -184,6 +184,39 @@ async function chat() {
     h("button", { class: "sm ghost", onclick: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); } }, "Stop speaking"), status);
   if (conv) (await api("/conversations/" + conv)).forEach((m) => add(m.role, m.content));
   $("#view").replaceChildren(h("div", { class: "panel chat" }, msgs, h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "grow" }, input), proj, h("button", { onclick: send }, "Send")), voiceRow));
+}
+
+
+// ---------------------------------------------------------------- AI Providers
+async function providersTab() {
+  const list = await api("/settings/providers");
+  const help = { anthropic: "Key from console.anthropic.com (paid, billed by use). Default models are filled in.",
+                 openai: "Key from platform.openai.com. Enter the model names you want, e.g. model-name:2 (tier 1 fast .. 3 strongest).",
+                 gemini: "Key from aistudio.google.com (has a free tier, limits vary). Enter model names as shown there, e.g. model-name:2." };
+  const cards = list.map((p) => {
+    const key = h("input", { type: "password", autocomplete: "off", placeholder: p.has_key ? "key saved (" + p.key_hint + ") - paste to replace" : "Paste API key" });
+    const models = h("input", { placeholder: "models, e.g. model-id:1,model-id:3", value: p.models });
+    const out = h("p", { class: "muted" });
+    const st = h("span", {});
+    const setStatus = (v) => st.replaceChildren(badge(v.has_key && !v.needs_models ? "configured_untested" : "missing_credentials", v.has_key ? (v.needs_models ? "key saved, models needed" : "key saved (" + (v.source || "") + ")") : "no key"));
+    setStatus(p);
+    return h("div", { class: "panel" }, h("h3", {}, p.name), h("p", { class: "muted" }, help[p.name]),
+      h("p", {}, "Status: ", st, h("span", {}, ""), h("span", { class: "hidden" }, badge(p.has_key && !p.needs_models ? "configured_untested" : "missing_credentials", p.has_key ? "x" : "x"))),
+      key, h("div", { style: "height:8px" }), models, h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { onclick: async () => {
+          out.className = "muted"; out.textContent = "Saving...";
+          try {
+            const body = {}; if (key.value.trim()) body.api_key = key.value.trim(); if (models.value.trim()) body.models = models.value.trim();
+            setStatus(await api("/settings/providers/" + p.name, { method: "POST", body })); key.value = ""; out.textContent = "Saved. Testing with a real request...";
+            const r = await api(`/providers/${p.name}/test`, { method: "POST" });
+            out.className = r.ok ? "" : "err"; out.textContent = (r.ok ? "WORKS: " : "TEST FAILED: ") + r.detail; if (r.ok) setTimeout(boot, 1500);
+          } catch (e) { out.className = "err"; out.textContent = e.message; }
+        } }, "Save & test"),
+        p.has_key && p.source === "saved" ? h("button", { class: "danger", onclick: async () => { if (confirm("Remove the saved key?")) { await api("/settings/providers/" + p.name, { method: "DELETE" }); boot(); } } }, "Remove key") : null), out);
+  });
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel" }, h("h3", {}, "AI providers"), h("p", {}, "Add at least one key to turn chat from offline mode into real AI answers. Keys are saved only in the ", h("code", {}, "data"), " folder on this computer (not in memory, not in the audit log, never shown again) and apply immediately - no restart.")),
+    h("div", { class: "grid g2" }, ...cards)));
 }
 
 // ---------------------------------------------------------------- Memory

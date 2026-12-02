@@ -8,16 +8,26 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
-def _models(env: str) -> list[tuple[str, int]]:
+def parse_models(text: str, strict: bool = False) -> list[tuple[str, int]]:
     """Parse 'model-id:tier,model-id:tier' (tier 1=fast/cheap, 2=balanced, 3=strongest)."""
     out = []
-    for part in os.environ.get(env, "").split(","):
+    for part in (text or "").split(","):
         part = part.strip()
-        if part:
-            mid, _, tier = part.rpartition(":")
-            if mid and tier.isdigit() and 1 <= int(tier) <= 3:
-                out.append((mid, int(tier)))
+        if not part:
+            continue
+        mid, _, tier = part.rpartition(":")
+        if mid and tier.isdigit() and 1 <= int(tier) <= 3 and " " not in mid:
+            out.append((mid, int(tier)))
+        elif strict:
+            raise ValueError(f"bad model entry '{part}' (use model-id:tier, tier 1-3)")
     return out
+
+
+def _models(env: str) -> list[tuple[str, int]]:
+    return parse_models(os.environ.get(env, ""))
+
+
+PROVIDERS = ("anthropic", "openai", "gemini")
 
 
 @dataclass
@@ -42,6 +52,7 @@ class Settings:
     approval_ttl_s: int = 900
     rate_limit_per_min: int = 240
     whatsapp_number: str = ""                # reserved for Phase 4; unused today
+    key_source: dict = field(default_factory=lambda: {n: None for n in PROVIDERS})
 
     @property
     def db_path(self) -> Path:
@@ -70,7 +81,53 @@ class Settings:
         s.gemini_models = _models("JARVIS_GEMINI_MODELS")
         s.whatsapp_number = os.environ.get("JARVIS_WHATSAPP_NUMBER", "")
         s.token = os.environ.get("JARVIS_TOKEN", "") or s.load_or_create_token()
+        s.key_source = {n: ("env" if getattr(s, f"{n}_key") else None) for n in PROVIDERS}
+        s.apply_saved_providers()
         return s
+
+    # ---- provider keys saved from the dashboard (local file, mode 0600; never logged or returned by the API)
+    @property
+    def provider_file(self) -> Path:
+        return self.data_dir / "provider_settings.json"
+
+    def _read_saved(self) -> dict:
+        try:
+            return json.loads(self.provider_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _write_saved(self, d: dict):
+        tmp = self.provider_file.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, self.provider_file)
+
+    def apply_saved_providers(self):
+        for n, v in self._read_saved().items():
+            if n in PROVIDERS:
+                if v.get("key") and not getattr(self, f"{n}_key"):
+                    setattr(self, f"{n}_key", v["key"]); self.key_source[n] = "saved"
+                if v.get("models"):
+                    setattr(self, f"{n}_models", [tuple(m) for m in v["models"]])
+
+    def save_provider(self, name: str, key: str | None, models: list | None):
+        d = self._read_saved(); cur = d.get(name, {})
+        if key is not None:
+            cur["key"] = key
+            setattr(self, f"{name}_key", key); self.key_source[name] = "saved"
+        if models is not None:
+            cur["models"] = [list(m) for m in models]
+            setattr(self, f"{name}_models", [tuple(m) for m in models])
+        d[name] = cur
+        self._write_saved(d)
+
+    def remove_provider_key(self, name: str):
+        d = self._read_saved()
+        if name in d:
+            d[name].pop("key", None)
+            self._write_saved(d)
+        setattr(self, f"{name}_key", ""); self.key_source[name] = None
 
     def load_or_create_token(self) -> str:
         p = self.data_dir / "admin.token"

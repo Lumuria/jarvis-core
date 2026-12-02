@@ -418,3 +418,60 @@ def test_requirements_file_covers_all_26_sections():
     r = json.loads((Path(__file__).resolve().parent.parent / "docs" / "requirements.json").read_text(encoding="utf-8"))
     assert [x["id"] for x in r] == list(range(1, 27))
     assert all(x["status"] in ("implemented", "partial", "planned") for x in r)
+
+
+# ------------------------------------------------------------------ provider settings from dashboard
+KEY = "sk-ant-api03-TESTKEY1234567890abcdef"
+
+
+def test_save_key_enables_provider_live_and_never_leaks(make_app, settings):
+    from jarvis_core.api import build_providers
+    ok = httpx.MockTransport(lambda r: httpx.Response(200, json={"content": [{"type": "text", "text": "Hello from the model"}], "usage": {"input_tokens": 2, "output_tokens": 3}}))
+    app, c = make_app(build_providers(settings, ok))
+    assert c.post("/api/chat", json={"message": "hi"}).json()["offline"] is True
+    r = c.post("/api/settings/providers/anthropic", json={"api_key": KEY})
+    assert r.status_code == 200 and r.json()["has_key"] and KEY not in r.text
+    chat = c.post("/api/chat", json={"message": "hi"}).json()   # no restart needed
+    assert chat["offline"] is False and chat["reply"] == "Hello from the model" and chat["provider"] == "anthropic"
+    assert c.post("/api/providers/anthropic/test").json()["ok"]
+    for path in ["/api/status", "/api/settings/providers", "/api/audit?limit=200", "/api/usage"]:
+        assert KEY not in c.get(path).text, path
+    assert KEY not in json.dumps(app.audit.list(500))
+    f = settings.provider_file
+    assert KEY in f.read_text(encoding="utf-8") and (os.name == "nt" or (os.stat(f).st_mode & 0o777) == 0o600)
+
+
+def test_saved_key_survives_restart_and_can_be_removed(make_app, settings):
+    from jarvis_core.api import build_providers
+    app, c = make_app(build_providers(settings))
+    c.post("/api/settings/providers/anthropic", json={"api_key": KEY})
+    s2 = Settings(data_dir=settings.data_dir, sandbox_roots=settings.sandbox_roots, token=settings.token)
+    s2.apply_saved_providers()
+    assert s2.anthropic_key == KEY
+    r = c.delete("/api/settings/providers/anthropic").json()
+    assert not r["has_key"] and not c.get("/api/settings/providers").json()[0]["has_key"]
+    s3 = Settings(data_dir=settings.data_dir, sandbox_roots=settings.sandbox_roots, token=settings.token)
+    s3.apply_saved_providers()
+    assert s3.anthropic_key == ""
+
+
+def test_provider_settings_validation_and_auth(make_app):
+    from fastapi.testclient import TestClient
+    app, c = make_app()
+    assert c.post("/api/settings/providers/anthropic", json={"api_key": "short"}).status_code == 422
+    assert c.post("/api/settings/providers/anthropic", json={"api_key": "has space inside the key value"}).status_code == 422
+    assert c.post("/api/settings/providers/nope", json={"api_key": KEY}).status_code == 404
+    assert c.post("/api/settings/providers/openai", json={"models": "gpt bad"}).status_code == 422
+    assert c.post("/api/settings/providers/openai", json={}).status_code == 422
+    assert TestClient(app).get("/api/settings/providers").status_code == 401
+    assert TestClient(app).post("/api/settings/providers/anthropic", json={"api_key": KEY}).status_code == 401
+
+
+def test_openai_needs_models_then_becomes_available(make_app, settings):
+    from jarvis_core.api import build_providers
+    app, c = make_app(build_providers(settings))
+    c.post("/api/settings/providers/openai", json={"api_key": KEY.replace("ant-", "")})
+    assert c.get("/api/settings/providers").json()[1]["needs_models"] is True
+    assert not app.router_.providers["openai"].available()
+    c.post("/api/settings/providers/openai", json={"models": "my-model:2"})
+    assert app.router_.providers["openai"].available()
