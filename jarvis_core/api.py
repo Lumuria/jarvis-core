@@ -15,10 +15,11 @@ from . import capabilities
 from .audit import Audit
 from .brain import Brain
 from .config import PROVIDERS, Settings, parse_models
+from .local_brain import LocalAssistant
 from .db import Database
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
-from .router import AnthropicProvider, GeminiProvider, ModelSpec, OpenAIProvider, Router
+from .router import COMPAT, AnthropicProvider, GeminiProvider, ModelSpec, OpenAICompatProvider, OpenAIProvider, Router
 from .tools import ToolExecutor
 
 STATIC = Path(__file__).parent / "static"
@@ -96,7 +97,9 @@ def build_providers(s: Settings, transport=None):
         return [ModelSpec(name, m, t) for m, t in models]
     return [AnthropicProvider(s.anthropic_key, s.anthropic_base, specs("anthropic", s.anthropic_models), transport),
             OpenAIProvider(s.openai_key, s.openai_base, specs("openai", s.openai_models), transport),
-            GeminiProvider(s.gemini_key, s.gemini_base, specs("gemini", s.gemini_models), transport)]
+            GeminiProvider(s.gemini_key, s.gemini_base, specs("gemini", s.gemini_models), transport)] + [
+        OpenAICompatProvider(n, getattr(s, f"{n}_key"), base, specs(n, getattr(s, f"{n}_models")), transport, path, tp, kr)
+        for n, (base, path, tp, kr) in COMPAT.items()]
 
 
 def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
@@ -108,7 +111,8 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.memory = MemoryStore(app.db, app.audit)
     app.router_ = Router(providers if providers is not None else build_providers(s), app.db, s, app.audit)
     app.executor = ToolExecutor(s, app.db, app.audit, app.memory)
-    app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit)
+    app.local = LocalAssistant(app.db, app.memory, app.executor, app.audit, s)
+    app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     limiter = Limiter()
     app.audit.log("system", "system.start", {"providers": [n for n, p in app.router_.providers.items() if p.available()]})
 
@@ -236,7 +240,8 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     def _provider_view(n):
         key = getattr(s, f"{n}_key"); models = getattr(s, f"{n}_models")
         return {"name": n, "has_key": bool(key), "key_hint": ("..." + key[-4:]) if len(key) >= 12 else ("set" if key else ""),
-                "source": s.key_source.get(n), "models": ",".join(f"{m}:{t}" for m, t in models), "needs_models": not models}
+                "source": s.key_source.get(n), "models": ",".join(f"{m}:{t}" for m, t in models), "needs_models": not models,
+                "key_required": getattr(app.router_.providers.get(n), "key_required", True)}
 
     def _apply_live(n):
         p = app.router_.providers.get(n)

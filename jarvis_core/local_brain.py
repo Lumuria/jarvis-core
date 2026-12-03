@@ -1,0 +1,236 @@
+"""Local assistant: deterministic, rule-based, English + Arabic. NOT an AI model.
+Runs with no API key and no internet. It only does things it can really do (memory, tasks, clock, calculator,
+host health, sandbox file listing) and says so plainly when it cannot understand or cannot do something."""
+from __future__ import annotations
+import datetime
+import re
+import time
+
+from .memory import CATEGORIES, MemoryRefused
+from .monitoring import system_snapshot
+
+_AR = re.compile(r"[؀-ۿ]")
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
+_HAMZA = str.maketrans("أإآىة", "اااهي"[:3] + "يه")
+_WD_AR = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+_MON_AR = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
+
+
+def is_ar(t: str) -> bool:
+    return bool(_AR.search(t))
+
+
+def _gb(n):
+    return f"{n / 1073741824:.1f} GB"
+
+
+class LocalAssistant:
+    def __init__(self, db, memory, executor, audit, settings):
+        self.db, self.memory, self.executor, self.audit, self.settings = db, memory, executor, audit, settings
+
+    # ------------------------------------------------------------------ entry
+    def handle(self, msg: str, actions_only: bool = False) -> dict | None:
+        """Return {"reply", "intent"} or None if no rule matched. actions_only=True skips chit-chat/calc/time
+        (used when a real AI is connected so the AI handles those)."""
+        raw = msg.strip()
+        ar = is_ar(raw)
+        low = raw.lower().translate(_DIGITS).translate(_HAMZA)
+        low = re.sub(r"\s+", " ", low).strip(" .!؟?")
+        T = (lambda en, a: a if ar else en)
+        order = [self._remember, self._remind, self._recall, self._tasks, self._projects, self._system, self._files]
+        if not actions_only:
+            order = [self._help, self._greet, self._who, self._time, self._calc] + order
+        for fn in order:
+            r = fn(raw, low, T)
+            if r:
+                self.audit.log("user", "local.intent", {"intent": fn.__name__.lstrip("_"), "chars": len(raw)})
+                return {"reply": r, "intent": fn.__name__.lstrip("_")}
+        return None
+
+    def fallback(self, msg: str) -> str:
+        if is_ar(msg):
+            return ("أنا بالوضع المحلي (بدون نموذج ذكاء اصطناعي)، فبفهم أوامر محددة بس، وما فهمت طلبك.\n"
+                    "جرّب: «كم الساعة»، «تذكر أن ...»، «شو بتعرف عن ...»، «أضف مهمة ...»، «افحص النظام»، «احسب 15% من 200».\n"
+                    "للمحادثة المفتوحة وصّل ذكاء اصطناعي مجاني من الإعدادات ← مزودو الذكاء الاصطناعي (Ollama يشتغل على جهازك، وGroq وOpenRouter فيهم باقة مجانية).")
+        return ("I'm in local mode (no AI model connected), so I only understand specific commands, and I didn't understand that.\n"
+                "Try: \"what time is it\", \"remember that ...\", \"what do you know about ...\", \"add task ...\", \"check the system\", \"calculate 15% of 200\".\n"
+                "For open conversation connect a free AI under Settings > AI Providers (Ollama runs on this PC; Groq and OpenRouter have free tiers).")
+
+    # ------------------------------------------------------------------ chit-chat
+    def _help(self, raw, low, T):
+        if re.search(r"^(help|what can you do|what do you do|commands|capabilities)\b", low) or re.search(r"(شو بتقدر|ماذا تستطيع|ماذا تفعل|شو بتعمل|مساعده|ساعدني)", low):
+            return T(
+                "I'm the local assistant (rule-based, not AI). I can:\n"
+                "- tell the time and date\n- calculate (\"calculate 15% of 200\")\n- remember things (\"remember that the client prefers email\") and recall them (\"what do you know about the client\")\n"
+                "- manage projects and tasks (\"add task call supplier to Sales\", \"list tasks\", \"done 3\")\n- check this PC (\"check the system\")\n- list your sandbox files (\"list files\")\n"
+                "- save reminders as notes (I cannot alert you at a set time yet)\nFor open conversation, connect an AI under Settings > AI Providers.",
+                "أنا المساعد المحلي (يعتمد على قواعد، مو ذكاء اصطناعي). بقدر:\n"
+                "- أقولك الوقت والتاريخ\n- أحسب («احسب 15% من 200»)\n- أحفظ معلومات («تذكر أن العميل بفضّل الإيميل») وأرجع أجيبها («شو بتعرف عن العميل»)\n"
+                "- أدير المشاريع والمهام («أضف مهمة اتصال بالمورد»، «المهام»، «خلصت 3»)\n- أفحص جهازك («افحص النظام»)\n- أعرض ملفات مجلد العمل («اعرض الملفات»)\n"
+                "- أحفظ التذكيرات كملاحظات (ما بقدر نبهك بوقت محدد لسا)\nللمحادثة المفتوحة وصّل ذكاء اصطناعي من الإعدادات.")
+
+    def _greet(self, raw, low, T):
+        if re.match(r"^(hi|hello|hey|yo|good (morning|afternoon|evening)|jarvis|hello jarvis|hi jarvis|hey jarvis)\b", low) or \
+           re.match(r"^(مرحبا|اهلا|اهلين|هلا|سلام|السلام عليكم|صباح الخير|مساء الخير|هاي|جارفس)", low):
+            h = datetime.datetime.now().hour
+            en = "Good morning" if h < 12 else "Good afternoon" if h < 18 else "Good evening"
+            ar = "صباح الخير" if h < 12 else "مساء الخير"
+            return T(f"{en}. J.A.R.V.I.S. is online and at your service. I'm running in local mode, so ask me for the time, a calculation, a note, a task or a system check.",
+                     f"{ar}. جارفس جاهز لخدمتك. أنا بالوضع المحلي، فاسألني عن الوقت، حساب، ملاحظة، مهمة أو فحص للنظام.")
+
+    def _who(self, raw, low, T):
+        if re.match(r"^(who|what) are you\b", low) or re.match(r"^(مين|من|شو) (انت|أنت)", low):
+            return T("I'm J.A.R.V.I.S. running on your PC. Right now I'm the local rule-based assistant: fast, private and free, but not an AI model, so I handle specific commands only.",
+                     "أنا جارفس شغال على جهازك. هلق أنا المساعد المحلي المعتمد على قواعد: سريع وخاص ومجاني، بس مو نموذج ذكاء اصطناعي، فبفهم أوامر محددة بس.")
+
+    def _time(self, raw, low, T):
+        now = datetime.datetime.now()
+        if re.search(r"\b(what time|current time|time now|time is it)\b|^time$", low) or re.search(r"(كم الساعه|الساعه كم|شو الوقت|كم الوقت|الوقت الان)", low):
+            return T(f"It's {now:%H:%M} (this computer's clock).", f"الساعة {now:%H:%M} (حسب ساعة الجهاز).")
+        if re.search(r"\b(what('?s| is)? (the )?date|today'?s date|what day)\b|^(date|today)$", low) or re.search(r"(التاريخ|شو اليوم|اي يوم|ايش اليوم)", low):
+            return T(f"Today is {now:%A, %d %B %Y}.", f"اليوم {_WD_AR[now.weekday()]} {now.day} {_MON_AR[now.month - 1]} {now.year}.")
+
+    def _calc(self, raw, low, T):
+        m = re.match(r"^(?:calculate|calc|compute|what is|what's|whats|solve|احسب|كم يساوي|كم)\s+(.+)$", low)
+        expr = m.group(1) if m else (low if re.fullmatch(r"[\d\s.+\-*/()^%x×÷]+", low) and re.search(r"\d\s*[+\-*/^x×÷]\s*\d", low) else None)
+        if not expr:
+            return None
+        pm = re.fullmatch(r"([\d.]+)\s*%\s*(?:of|من)\s*([\d.]+)", expr.strip())
+        if pm:
+            expr = f"({pm.group(1)}*{pm.group(2)})/100"
+        expr = expr.replace("×", "*").replace("÷", "/").replace("^", "**")
+        expr = re.sub(r"(?<=\d)\s*x\s*(?=\d)", "*", expr)
+        if not re.fullmatch(r"[\d\s.+\-*/()%]+", expr):
+            return None
+        r = self.executor.execute("calc", {"expression": expr.replace("%", "/100")}, source="local")
+        if r["status"] != "completed":
+            return T("I couldn't evaluate that expression.", "ما قدرت أحسب هالتعبير.")
+        val = r["result"]
+        try:
+            f = float(val)
+            val = str(int(f)) if f == int(f) else f"{f:.6g}"
+        except ValueError:
+            pass
+        return T(f"{val}", f"{val}")
+
+    # ------------------------------------------------------------------ memory
+    def _remember(self, raw, low, T):
+        m = re.match(r"^(?:please )?(?:remember|note|save|store|memorize)(?: that| this)?[:,]?\s+(.+)$", raw, re.I | re.S) or \
+            re.match(r"^(?:تذكر|احفظ|سجل|دون|خزن)\s*(?:أن|ان|إن)?[:،]?\s*(.+)$", raw, re.S)
+        if not m:
+            return None
+        text = m.group(1).strip()
+        try:
+            r = self.memory.add(text, "general", actor="local")
+        except MemoryRefused as e:
+            return T(f"I didn't store that: {e}.", f"ما خزّنتها: {e}.")
+        if r["duplicate"]:
+            return T(f"I already have that (memory #{r['id']}).", f"هاي المعلومة محفوظة أصلاً (ذاكرة رقم {r['id']}).")
+        return T(f"Noted and stored as memory #{r['id']}.", f"تمام، حفظتها بالذاكرة رقم {r['id']}.")
+
+    def _remind(self, raw, low, T):
+        m = re.match(r"^remind me (?:to |about |that )?(.+)$", raw, re.I | re.S) or re.match(r"^(?:ذكرني|ذكّرني)\s*(?:ب|أن|ان)?\s*(.+)$", raw, re.S)
+        if not m:
+            return None
+        try:
+            r = self.memory.add("Reminder: " + m.group(1).strip(), "tasks_reminders", actor="local")
+        except MemoryRefused as e:
+            return T(f"I didn't store that: {e}.", f"ما خزّنتها: {e}.")
+        return T(f"I saved that as a reminder note (memory #{r['id']}). Be aware I can't alert you at a specific time yet, so I won't ping you.",
+                 f"حفظتها كملاحظة تذكير (رقم {r['id']}). انتبه: ما بقدر أنبهك بوقت محدد لسا، فما رح أرسلك إشعار.")
+
+    def _recall(self, raw, low, T):
+        m = re.match(r"^(?:what do you (?:remember|know)(?: about)?|what did i (?:tell|say)(?: you)?(?: about)?|search (?:my )?memory(?: for)?|recall|do you remember)\s*(.*)$", low) or \
+            re.match(r"^(?:شو|ماذا|ايش)\s*(?:بتعرف|تعرف|بتتذكر|تتذكر|حفظت)\s*(?:عن)?\s*(.*)$", low) or \
+            re.match(r"^(?:ابحث في الذاكره|دور في الذاكره)\s*(?:عن)?\s*(.*)$", low)
+        if not m:
+            return None
+        q = m.group(1).strip(" ?؟")
+        q = re.sub(r"^(?:the|my|about)\s+", "", q)
+        hits = self.memory.search(q, limit=5)
+        if not hits:
+            return T("I have nothing stored about that." if q else "My memory is empty.", "ما عندي شي محفوظ عن هالموضوع." if q else "الذاكرة فاضية.")
+        lines = "\n".join(f"- {h['content'][:200]} (#{h['id']})" for h in hits)
+        return T(f"Here is what I have:\n{lines}", f"هاد اللي عندي:\n{lines}")
+
+    # ------------------------------------------------------------------ projects & tasks
+    def _ensure_project(self, name: str):
+        if not self.db.one("SELECT 1 FROM projects WHERE name=?", (name,)):
+            self.db.execute("INSERT INTO projects(name,description,created) VALUES(?,?,?)", (name, "", time.time()))
+            self.audit.log("local", "project.create", {"name": name})
+
+    def _tasks(self, raw, low, T):
+        m = re.match(r"^(?:add|create|new)\s+(?:a\s+)?task[:\s]+(.+?)(?:\s+(?:to|in|for)\s+(?:project\s+)?(.+))?$", raw.strip(" .!"), re.I | re.S) or \
+            re.match(r"^(?:اضف|أضف|سجل|انشئ|أنشئ)\s*(?:مهمه|مهمة)\s*[:،]?\s*(.+?)(?:\s+(?:الى|إلى|في|ب)\s+(?:مشروع\s+)?(.+))?$", raw.strip(" .!"), re.S)
+        if m:
+            title, proj = m.group(1).strip(), (m.group(2) or "General").strip()
+            self._ensure_project(proj)
+            now = time.time()
+            cur = self.db.execute("INSERT INTO tasks(project,title,created,updated) VALUES(?,?,?,?)", (proj, title, now, now))
+            self.audit.log("local", "task.create", {"id": cur.lastrowid, "project": proj})
+            return T(f"Task #{cur.lastrowid} added to {proj}: {title}", f"أضفت المهمة رقم {cur.lastrowid} إلى {proj}: {title}")
+        d = re.match(r"^(?:done|complete|completed|finish|finished|mark)\s+(?:task\s+)?#?(\d+)(?:\s+(?:as\s+)?done)?$", low) or \
+            re.match(r"^(?:انجزت|خلصت|اكتملت|انتهت|تمت)\s*(?:المهمه|مهمه)?\s*#?(\d+)$", low)
+        if d:
+            tid = int(d.group(1))
+            if not self.db.one("SELECT 1 FROM tasks WHERE id=?", (tid,)):
+                return T(f"There is no task #{tid}.", f"ما في مهمة رقم {tid}.")
+            self.db.execute("UPDATE tasks SET status='done', updated=? WHERE id=?", (time.time(), tid))
+            self.audit.log("local", "task.update", {"id": tid, "status": "done"})
+            return T(f"Task #{tid} marked done.", f"تم تعليم المهمة {tid} كمنجزة.")
+        if re.match(r"^(?:list|show|what are|what's)?\s*(?:my |the |open )*(?:tasks|to-?do(?: list)?)$", low) or re.match(r"^(?:المهام|مهامي|شو مهامي|اعرض المهام)$", low):
+            rows = self.db.query("SELECT id,project,title,status FROM tasks WHERE status!='done' ORDER BY priority,id LIMIT 15")
+            if not rows:
+                return T("No open tasks.", "ما في مهام مفتوحة.")
+            return T("Open tasks:\n", "المهام المفتوحة:\n") + "\n".join(f"#{r['id']} [{r['project']}] {r['title']} ({r['status']})" for r in rows)
+
+    def _projects(self, raw, low, T):
+        m = re.match(r"^(?:create|new|start)\s+(?:a\s+)?project\s+(.+)$", raw.strip(" .!"), re.I) or \
+            re.match(r"^(?:مشروع جديد|انشئ مشروع|أنشئ مشروع|ابدأ مشروع)\s+(.+)$", raw.strip(" .!"))
+        if m:
+            name = m.group(1).strip()
+            if self.db.one("SELECT 1 FROM projects WHERE name=?", (name,)):
+                return T(f"Project {name} already exists.", f"المشروع {name} موجود أصلاً.")
+            self._ensure_project(name)
+            return T(f"Project {name} created.", f"تم إنشاء المشروع {name}.")
+        if re.match(r"^(?:list|show)?\s*(?:my |the )*projects$", low) or re.match(r"^(?:المشاريع|مشاريعي|اعرض المشاريع)$", low):
+            rows = self.db.query("SELECT p.name, COUNT(t.id) n, COALESCE(SUM(t.status='done'),0) d FROM projects p LEFT JOIN tasks t ON t.project=p.name GROUP BY p.name")
+            if not rows:
+                return T("No projects yet.", "ما في مشاريع بعد.")
+            return "\n".join(f"{r['name']}: {r['d']}/{r['n']} " + T("tasks done", "مهام منجزة") for r in rows)
+
+    # ------------------------------------------------------------------ host + files
+    def _system(self, raw, low, T):
+        if not (re.search(r"^(?:check |show )?(?:the |my )?(?:system|pc|computer|server|machine)(?: status| health| check)?$|^how is (?:the|my) (?:system|pc|computer)|^system (?:status|health)|^check (?:the |my )?(?:system|pc|computer|server)", low)
+                or re.search(r"^(?:افحص|فحص|شو حاله|حاله)\s*(?:ال)?(?:نظام|جهاز|سيرفر)", low) or re.search(r"^حاله (?:النظام|الجهاز)", low)):
+            return None
+        s = system_snapshot([str(self.settings.data_dir)])
+        parts = []
+        if "memory" in s:
+            parts.append(T(f"Memory {s['memory']['used_pct']}% used ({_gb(s['memory']['total'] - s['memory']['available'])} of {_gb(s['memory']['total'])})",
+                           f"الذاكرة مستخدمة {s['memory']['used_pct']}% ({_gb(s['memory']['total'] - s['memory']['available'])} من {_gb(s['memory']['total'])})"))
+        for p, d in s.get("disks", {}).items():
+            parts.append(T(f"Disk {d['used_pct']}% used, {_gb(d['free'])} free", f"القرص مستخدم {d['used_pct']}%، المتبقي {_gb(d['free'])}"))
+        if "load_avg" in s:
+            parts.append(T(f"Load {s['load_avg'][0]:.2f} on {s['cpu_count']} CPUs", f"الحمل {s['load_avg'][0]:.2f} على {s['cpu_count']} معالج"))
+        elif "cpu_count" in s:
+            parts.append(T(f"{s['cpu_count']} CPUs", f"{s['cpu_count']} معالج"))
+        if "uptime_s" in s:
+            parts.append(T(f"Up {s['uptime_s'] / 3600:.1f} h", f"شغال من {s['uptime_s'] / 3600:.1f} ساعة"))
+        head = T("This computer: ", "هالجهاز: ")
+        return head + "; ".join(parts) + T(". (I can't see other servers or devices yet.)", ". (ما بقدر أشوف سيرفرات أو أجهزة ثانية لسا.)") if parts else T("I couldn't read system metrics on this OS.", "ما قدرت أقرأ بيانات النظام.")
+
+    def _files(self, raw, low, T):
+        if re.match(r"^(?:list|show) (?:my )?(?:files|folder)$|^files$", low) or re.match(r"^(?:اعرض|عرض|شو)\s*(?:ال)?(?:ملفات)$", low):
+            r = self.executor.execute("fs_list", {}, source="local")
+            if r["status"] != "completed":
+                return T(f"I couldn't list files: {r.get('error')}", f"ما قدرت أعرض الملفات: {r.get('error')}")
+            import json
+            items = json.loads(r["result"])
+            if not items:
+                return T("The workspace folder is empty.", "مجلد العمل فاضي.")
+            return T("Workspace files:\n", "ملفات مجلد العمل:\n") + "\n".join(f"- {i['name']}{'/' if i['type'] == 'dir' else ''}" for i in items[:30])
+        m = re.match(r"^(?:read|open|show) file (.+)$", raw, re.I)
+        if m:
+            r = self.executor.execute("fs_read", {"path": m.group(1).strip()}, source="local")
+            return (r["result"][:1200] if r["status"] == "completed" else T(f"I couldn't read it: {r.get('error')}", f"ما قدرت أقرأه: {r.get('error')}"))

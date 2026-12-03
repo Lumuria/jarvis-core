@@ -28,6 +28,8 @@ def probe(app) -> list[dict]:
     add("auth", "Token authentication + rate limiting", "operational", "bearer token (constant-time compare), per-IP limits. Single admin identity; no RBAC yet.", 1)
     add("tools", "Permission-gated tool execution", "operational",
         f"{len(app.executor.tools)} tools; L2/L3 approval flow, sandbox, stop switch" + (" - HALTED" if app.executor.halted else ""), 1)
+    add("local_assistant", "Local assistant (no AI key needed)", "operational",
+        "rule-based English/Arabic commands: time/date, calculator, memory, tasks/projects, host health, file listing. NOT an AI model: no open-ended conversation.", 1)
     add("router", "Model router + budget guard", "operational", "classification, tier/cost selection, fallback, budget enforcement (unit-tested)", 1)
     add("dashboard", "Control Center dashboard", "operational", "served by this process; shows only real data", 3)
     add("monitoring_local", "Local host health", "partial", "CPU/RAM/disk of THIS host only. No remote servers, NAS or network devices.", 7)
@@ -35,10 +37,10 @@ def probe(app) -> list[dict]:
     # ---- providers
     for name, p in app.router_.providers.items():
         t = db.one("SELECT ok,ts,detail FROM provider_tests WHERE provider=? ORDER BY id DESC LIMIT 1", (name,))
-        if not getattr(p, "key", ""):
+        if getattr(p, "key_required", True) and not getattr(p, "key", ""):
             st, d = "missing_credentials", "add your API key in the AI Providers tab"
         elif not p.models:
-            st, d = "missing_credentials", "key saved; add model names (model-id:tier) in the AI Providers tab"
+            st, d = "missing_credentials", "add model names (model-id:tier) in the AI Providers tab"
         elif t and t["ok"]:
             st, d = "operational", f"live test OK {time.strftime('%Y-%m-%d %H:%M', time.localtime(t['ts']))}: {t['detail']}"
         elif t:

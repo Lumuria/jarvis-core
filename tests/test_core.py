@@ -199,8 +199,12 @@ def test_all_fail_raises_not_fakes(make_app):
 
 def test_offline_fallback_is_labelled(make_app):
     app, c = make_app([])
-    r = c.post("/api/chat", json={"message": "hello there"}).json()
-    assert r["offline"] is True and "NOT an AI" in r["reply"] and r["provider"] == "offline"
+    r = c.post("/api/chat", json={"message": "explain quantum entanglement to me"}).json()
+    assert r["offline"] is True and r["handled_by"] == "local" and "local mode" in r["reply"]
+    assert r["model"] == "rule-based"  # never presented as an AI model
+    # the raw router (used if called directly) still returns the explicitly labelled stub
+    c2 = run(app.router_.complete("s", [{"role": "user", "content": "x"}], app.router_.classify("x")))
+    assert c2.offline and "NOT an AI" in c2.text
 
 
 def test_budget_enforcement(make_app, settings):
@@ -475,3 +479,60 @@ def test_openai_needs_models_then_becomes_available(make_app, settings):
     assert not app.router_.providers["openai"].available()
     c.post("/api/settings/providers/openai", json={"models": "my-model:2"})
     assert app.router_.providers["openai"].available()
+
+
+# ------------------------------------------------------------------ extra OpenAI-compatible providers
+def _capture(store):
+    def h(req):
+        store.update(url=str(req.url), auth=req.headers.get("authorization"), body=json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "pong"}}], "usage": {"prompt_tokens": 4, "completion_tokens": 2}})
+    return httpx.MockTransport(h)
+
+
+@pytest.mark.parametrize("name,url", [
+    ("deepseek", "https://api.deepseek.com/chat/completions"),
+    ("openrouter", "https://openrouter.ai/api/v1/chat/completions"),
+    ("groq", "https://api.groq.com/openai/v1/chat/completions"),
+    ("ollama", "http://127.0.0.1:11434/v1/chat/completions")])
+def test_compat_provider_urls_and_auth(name, url, settings):
+    from jarvis_core.api import build_providers
+    st = {}
+    setattr(settings, f"{name}_key", "k" * 24 if name != "ollama" else "")
+    setattr(settings, f"{name}_models", [("m1", 1)])
+    p = {x.name: x for x in build_providers(settings, _capture(st))}[name]
+    assert p.available()
+    c = run(p.complete("m1", "sys", [{"role": "user", "content": "ping"}], 20))
+    assert c.text == "pong" and (c.tokens_in, c.tokens_out) == (4, 2)
+    assert st["url"] == url and st["body"]["max_tokens"] == 20
+    assert (st["auth"] is None) if name == "ollama" else (st["auth"] == "Bearer " + "k" * 24)
+
+
+def test_openai_still_uses_max_completion_tokens(settings):
+    st = {}
+    p = OpenAIProvider("k" * 24, "https://api.openai.com", [ModelSpec("openai", "m", 1)], _capture(st))
+    run(p.complete("m", "s", [{"role": "user", "content": "x"}], 7))
+    assert st["body"]["max_completion_tokens"] == 7 and "max_tokens" not in st["body"]
+
+
+def test_ollama_needs_no_key_end_to_end(make_app, settings):
+    from jarvis_core.api import build_providers
+    app, c = make_app(build_providers(settings, _capture({})))
+    caps = {x["id"]: x for x in c.get("/api/status").json()["capabilities"]}
+    assert caps["provider_ollama"]["status"] == "missing_credentials" and "model" in caps["provider_ollama"]["detail"]
+    v = c.post("/api/settings/providers/ollama", json={"models": "llama3.2:1"}).json()
+    assert v["key_required"] is False and not v["needs_models"]
+    caps = {x["id"]: x for x in c.get("/api/status").json()["capabilities"]}
+    assert caps["provider_ollama"]["status"] == "configured_untested"
+    r = c.post("/api/chat", json={"message": "hello"}).json()
+    assert r["provider"] == "ollama" and r["reply"] == "pong" and r["offline"] is False
+
+
+def test_new_providers_listed_and_keys_hidden(make_app, settings):
+    from jarvis_core.api import build_providers
+    app, c = make_app(build_providers(settings))
+    names = [p["name"] for p in c.get("/api/settings/providers").json()]
+    assert names == ["anthropic", "openai", "gemini", "deepseek", "openrouter", "groq", "ollama"]
+    secret = "gsk_" + "A1b2C3d4" * 5
+    r = c.post("/api/settings/providers/groq", json={"api_key": secret, "models": "llama-3.1-8b-instant:1"})
+    assert r.status_code == 200 and secret not in r.text and secret not in c.get("/api/status").text
+    assert app.router_.providers["groq"].available()

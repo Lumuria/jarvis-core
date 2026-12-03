@@ -31,76 +31,138 @@ async function api(path, opts = {}) {
 function logout() { sessionStorage.removeItem("jt"); TOKEN = ""; $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
 
 
-// ---------------------------------------------------------------- Voice & sound (browser features)
-// Read-aloud uses the browser/Windows voices. Push-to-talk uses the browser's speech recognition
-// (in Chrome/Edge this sends audio to the browser vendor's servers). Nothing is recorded unless you hold the button.
+
+// ---------------------------------------------------------------- Voice engine (browser speech + WebAudio; no API key needed)
+// Speech output uses voices installed in the browser/Windows. Microsoft Edge exposes free "Online (Natural)" neural voices.
+// Speech input uses the browser's recognizer (Chrome/Edge send audio to the vendor's servers, so it needs internet).
 const PREF = {
   get: (k, d) => { try { const v = localStorage.getItem("jv_" + k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
   set: (k, v) => { try { localStorage.setItem("jv_" + k, JSON.stringify(v)); } catch (_) {} },
 };
+const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+let VOICES = [];
+const loadVoices = () => { if (synth) VOICES = synth.getVoices(); };
+if (synth) { loadVoices(); synth.addEventListener("voiceschanged", loadVoices); }
+const isArabic = (s) => /[؀-ۿ]/.test(s);
+const isNatural = (v) => /natural|neural/i.test(v.name);
+function voiceScore(v, lang) {
+  const l = v.lang.toLowerCase().replace("_", "-");
+  if (!l.startsWith(lang)) return -1;
+  let s = 0; const n = v.name;
+  if (/natural|neural|multilingual/i.test(n)) s += 60;
+  if (/online/i.test(n)) s += 30;
+  if (/google/i.test(n)) s += 20;
+  if (lang === "en") { if (/en-gb/.test(l)) s += 12; if (/ryan|guy|davis|george|james|daniel|arthur|male/i.test(n)) s += 10; }
+  if (lang === "ar") { if (/ar-sy|ar-lb|ar-jo|ar-sa/.test(l)) s += 4; if (/hamed|shakir|naayf|male/i.test(n)) s += 5; }
+  return s;
+}
+const voicesFor = (lang) => VOICES.map((v) => [voiceScore(v, lang), v]).filter(([s]) => s >= 0).sort((a, b) => b[0] - a[0]).map(([, v]) => v);
+function pickVoice(lang) { const saved = PREF.get("voice_" + lang, ""), list = voicesFor(lang); return list.find((v) => v.name === saved) || list[0] || null; }
+
+// make text sound natural: no markdown symbols, links, emoji or memory ids
+function cleanForSpeech(t) {
+  return t.replace(/```[\s\S]*?```/g, " code block. ").replace(/https?:\/\/\S+/g, " link ").replace(/\(#\d+\)/g, "").replace(/#(\d+)/g, "$1")
+    .replace(/[*_`~>#|]/g, " ").replace(/^\s*[-•]\s+/gm, "").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/[\[\]]/g, "")
+    .replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim();
+}
+// short chunks: more natural phrasing and avoids the browser cutting off long utterances
+function chunks(t, max = 170) {
+  const out = []; let cur = "";
+  for (const p of t.split(/(?<=[.!?؟۔:;])\s+/)) {
+    if (cur && (cur + " " + p).length > max) { out.push(cur); cur = p; } else cur = cur ? cur + " " + p : p;
+  }
+  if (cur) out.push(cur);
+  return out.flatMap((c) => (c.length > 260 ? c.match(/.{1,240}(\s|$)/g) : [c]));
+}
+let speakToken = 0, isSpeaking = false;
+function stopSpeaking() { speakToken++; isSpeaking = false; if (synth) synth.cancel(); }
+function speak(text, opts = {}) {
+  return new Promise((resolve) => {
+    if (!synth) return resolve("Speech is not supported in this browser.");
+    stopSpeaking();
+    const clean = cleanForSpeech(text); if (!clean) return resolve("");
+    const lang = isArabic(clean) ? "ar" : "en", v = pickVoice(lang);
+    if (lang === "ar" && !v) return resolve("No Arabic voice is installed in Windows (Settings > Time & language > Speech > Add voices).");
+    const my = ++speakToken, parts = chunks(clean); let i = 0; isSpeaking = true;
+    if (opts.onstart) opts.onstart();
+    const next = () => {
+      if (my !== speakToken) return resolve("");
+      if (i >= parts.length) { isSpeaking = false; return resolve(""); }
+      const u = new SpeechSynthesisUtterance(parts[i++]);
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+      u.rate = PREF.get("rate", 1); u.pitch = PREF.get("pitch", 1);
+      u.onend = next; u.onerror = next; synth.speak(u);
+    };
+    next();
+  });
+}
+
+// soft chimes (two stacked sine partials with a smooth decay), volume adjustable
 let audioCtx = null;
+function tone(freq, t, dur, vol) {
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur + 0.05);
+}
 function beep(kind) {
   if (!PREF.get("sound", true)) return;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const seqs = { send: [[500, 0.05]], reply: [[660, 0.08], [880, 0.1]], approval: [[520, 0.1], [520, 0.1], [780, 0.14]], error: [[220, 0.22]] };
-    let t = audioCtx.currentTime;
-    for (const [f, d] of seqs[kind] || []) {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = "sine"; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + d + 0.02); t += d + 0.03;
-    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const vol = 0.2 * PREF.get("sfxvol", 0.5), t = audioCtx.currentTime;
+    const S = { listen: [[784, 0], [1175, 0.09]], send: [[587, 0]], reply: [[659, 0], [988, 0.1]], approval: [[523, 0], [659, 0.12], [784, 0.24]], error: [[196, 0], [147, 0.14]] };
+    for (const [f, dt] of S[kind] || []) { tone(f, t + dt, 0.35, vol); tone(f * 2, t + dt, 0.22, vol * 0.3); }
   } catch (_) {}
 }
-const isArabic = (s) => /[؀-ۿ]/.test(s);
-if ("speechSynthesis" in window) speechSynthesis.getVoices(); // voices load asynchronously
-function speak(text) {
-  if (!("speechSynthesis" in window)) return "Speech is not supported in this browser.";
-  speechSynthesis.cancel();
-  const ar = isArabic(text), voices = speechSynthesis.getVoices();
-  const v = voices.find((x) => x.lang.toLowerCase().startsWith(ar ? "ar" : "en"));
-  if (ar && !v) return "No Arabic voice is installed in Windows (Settings > Time & language > Speech > Add voices).";
-  const u = new SpeechSynthesisUtterance(text.slice(0, 1500));
-  if (v) u.voice = v;
-  u.lang = v ? v.lang : "en-US"; u.rate = PREF.get("rate", 1);
-  speechSynthesis.speak(u);
-  return "";
-}
-function makeMic(onText, onState) {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return null;
-  let rec = null;
-  return {
-    start() {
-      rec = new SR(); rec.lang = PREF.get("lang", "en-US"); rec.interimResults = true; rec.continuous = false;
-      rec.onresult = (e) => { let t = ""; for (const r of e.results) t += r[0].transcript; onText(t, e.results[e.results.length - 1].isFinal); };
-      rec.onerror = (e) => onState("error: " + e.error);
-      rec.onend = () => onState("idle");
-      try { rec.start(); onState("listening"); } catch (_) {}
-    },
-    stop() { try { rec && rec.stop(); } catch (_) {} },
-  };
-}
 
-const TABS = ["Command Center", "Chat", "AI Providers", "Memory", "Tools & Approvals", "Projects", "Audit", "Usage & Cost", "Roadmap"];
-let tab = "Command Center", conv = null, timer = null;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let currentRec = null;
+function listenOnce(lang, onInterim) {
+  return new Promise((resolve) => {
+    if (!SR) return resolve({ text: "", error: "unsupported" });
+    const rec = new SR(); rec.lang = lang; rec.interimResults = true; rec.continuous = false;
+    let text = "", error = "", done = false;
+    const finish = () => { if (!done) { done = true; currentRec = null; resolve({ text: text.trim(), error }); } };
+    rec.onresult = (e) => { let t = ""; for (const r of e.results) t += r[0].transcript; text = t; if (onInterim) onInterim(t); };
+    rec.onerror = (e) => { error = e.error; };
+    rec.onend = finish;
+    try { currentRec = rec; rec.start(); } catch (_) { currentRec = null; resolve({ text: "", error: "start-failed" }); }
+  });
+}
+const stopListening = () => { try { if (currentRec) currentRec.stop(); } catch (_) {} };
+const MIC_ERR = { "not-allowed": "Microphone is blocked. Click the lock icon in the address bar and allow the microphone.", "service-not-allowed": "Microphone is blocked. Allow it in the browser settings.", network: "Speech recognition needs an internet connection (the browser sends audio to its speech service).", "audio-capture": "No microphone was found.", unsupported: "Speech recognition is not supported in this browser. Use Chrome or Edge.", "start-failed": "Could not start the microphone." };
+
+// ---------------------------------------------------------------- App shell
+const NAV = { Talk: talk, Memory: memory, Projects: projects, Approvals: tools };
+const SUB = {
+  System: [["Overview", cc], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
+  Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
+};
+const TABS = ["Talk", "Memory", "Projects", "Approvals", "System", "Settings"];
+let tab = "Talk", conv = null, timer = null, leave = null;
+const sub = { System: "Overview", Settings: "AI providers" };
+function go(t, s) { tab = t; if (s) sub[t] = s; boot(); }
 
 function boot() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  clearInterval(timer); if (leave) { leave(); leave = null; }
   const nav = $("#nav"); nav.replaceChildren();
-  TABS.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", onclick: () => { tab = t; boot(); } }, t)));
-  clearInterval(timer);
-  const views = { "Command Center": cc, Chat: chat, "AI Providers": providersTab, Memory: memory, "Tools & Approvals": tools, Projects: projects, Audit: audit, "Usage & Cost": usage, Roadmap: roadmap };
-  views[tab]().catch((e) => $("#view").replaceChildren(h("div", { class: "panel err" }, e.message)));
+  TABS.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", onclick: () => go(t) }, t)));
+  const sn = $("#subnav"); sn.replaceChildren();
+  if (SUB[tab]) { sn.classList.remove("hidden"); SUB[tab].forEach(([l]) => sn.append(h("button", { class: l === sub[tab] ? "on" : "", onclick: () => go(tab, l) }, l))); }
+  else sn.classList.add("hidden");
+  $("#view").className = tab === "Talk" ? "talkview" : "";
+  const fn = SUB[tab] ? SUB[tab].find(([l]) => l === sub[tab])[1] : NAV[tab];
+  fn().catch((e) => $("#view").replaceChildren(h("div", { class: "panel err" }, e.message)));
   refreshHeader();
 }
 async function refreshHeader() {
   try {
     const s = await api("/status");
-    const mb = $("#modeBadge"); mb.className = "badge " + (s.offline_mode ? "b-offline" : "b-live");
-    mb.textContent = s.offline_mode ? "NO AI PROVIDER (offline)" : "AI provider configured";
-    const hb = $("#haltBtn"); hb.textContent = s.halted ? "Resume execution" : "STOP execution";
+    const mb = $("#modeBadge"); mb.className = "badge " + (s.offline_mode ? "b-partial" : "b-live");
+    mb.textContent = s.offline_mode ? "Local assistant (no AI)" : "AI connected";
+    const hb = $("#haltBtn"); hb.textContent = s.halted ? "Resume tools" : "Stop tools";
     hb.onclick = async () => { await api("/stop", { method: "POST", body: { halt: !s.halted } }); boot(); };
   } catch (_) {}
 }
@@ -123,7 +185,7 @@ async function cc() {
         stat("Needs setup / untested", (c.missing_credentials || 0) + (c.configured_untested || 0) + (c.partial || 0), "credentials or partial"),
         stat("Not implemented", c.not_implemented || 0, "planned, not running"),
         stat("Pending approvals", s.pending_approvals, s.halted ? "EXECUTION HALTED" : "execution enabled")),
-      s.offline_mode ? h("div", { class: "panel pending" }, h("b", {}, "No AI provider configured. "), "Chat answers are NOT AI-generated. ", h("button", { class: "sm", onclick: () => { tab = "AI Providers"; boot(); } }, "Add an API key")) : null,
+      s.offline_mode ? h("div", { class: "panel pending" }, h("b", {}, "No AI provider configured. "), "Chat answers are NOT AI-generated. ", h("button", { class: "sm", onclick: () => go("Settings", "AI providers") }, "Add an API key")) : null,
       h("div", { class: "grid g2" },
         h("div", { class: "panel" }, h("h3", {}, "Local host health"), h("p", { class: "muted" }, sys.scope),
           sys.memory ? meter(`Memory (${bytes(sys.memory.total - sys.memory.available)} / ${bytes(sys.memory.total)})`, sys.memory.used_pct) : null,
@@ -133,7 +195,7 @@ async function cc() {
         h("div", { class: "panel" }, h("h3", {}, "Memory & usage"),
           h("p", {}, h("b", {}, s.memory.total), " memories stored"),
           h("p", {}, "Month spend: ", h("b", {}, "$" + s.usage.month_spend_usd.toFixed(4)), s.usage.monthly_budget_usd > 0 ? " of $" + s.usage.monthly_budget_usd : " (no budget cap configured)"),
-          h("div", { class: "row" }, ...["/help", "/tools", "/recall "].map((q) => h("button", { class: "ghost sm", onclick: () => { tab = "Chat"; window._prefill = q; boot(); } }, q))))),
+          h("div", { class: "row" }, ...["/help", "/tools", "/recall "].map((q) => h("button", { class: "ghost sm", onclick: () => { window._prefill = q; go("Talk"); } }, q))))),
       h("div", { class: "panel" }, h("h3", {}, "Capability truth table (live probe)"),
         h("table", {}, h("tr", {}, ...["Capability", "Status", "Detail", "Phase"].map((x) => h("th", {}, x))),
           ...s.capabilities.map((k) => h("tr", {}, h("td", {}, k.name), h("td", {}, badge(k.status)),
@@ -144,61 +206,140 @@ async function cc() {
   await draw(); timer = setInterval(() => draw().catch(() => {}), 15000);
 }
 
-// ---------------------------------------------------------------- Chat
-async function chat() {
-  const msgs = h("div", { class: "msgs" }), input = h("textarea", { placeholder: "Message JARVIS...  (/help for commands)", style: "min-height:50px" }), proj = h("input", { placeholder: "project (optional)", style: "max-width:200px" });
-  const status = h("span", { class: "muted" });
-  if (window._prefill) { input.value = window._prefill; window._prefill = ""; }
+
+// ---------------------------------------------------------------- Talk (voice-first home)
+const CHIPS = {
+  en: ["What time is it?", "Check the system", "List tasks", "What can you do?", "Calculate 15% of 200", "Remember that "],
+  ar: ["كم الساعة؟", "افحص النظام", "المهام", "شو بتقدر تعمل؟", "احسب 15% من 200", "تذكر أن "],
+};
+async function talk() {
+  const st = await api("/status"); const ai = !st.offline_mode;
+  const orb = h("div", { class: "orb", "data-state": "idle" }, h("i", { class: "ring r1" }), h("i", { class: "ring r2" }), h("i", { class: "core" }));
+  const caption = h("div", { class: "caption", "aria-live": "polite", dir: "auto" });
+  const log = h("div", { class: "log", "aria-live": "polite" });
+  const input = h("textarea", { rows: "1", placeholder: "Type or speak to JARVIS...  /  اكتب أو تكلم", dir: "auto", "aria-label": "Message" });
+  const CAP = { idle: "Ready. Hold the mic or press Space to talk.", listening: "Listening...", thinking: "Thinking...", speaking: "Speaking... (Esc to stop)" };
+  let state = "idle", handsfree = false, busy = false;
+  const micBtn = h("button", { class: "mic", title: "Hold to talk (or hold Space)", "aria-label": "Hold to talk" }, h("span", { class: "micicon" }, "●"), h("span", {}, "Hold to talk"));
+  const convBtn = h("button", { class: "pill", title: "JARVIS keeps listening after each answer" }, "Conversation mode: off");
+  const setState = (s, text) => { state = s; orb.dataset.state = s; caption.textContent = text == null ? CAP[s] : text; micBtn.classList.toggle("on", s === "listening"); };
+  setState("idle");
   const add = (role, text, meta) => {
-    const kids = [text];
-    if (meta) kids.push(h("small", {}, meta));
-    if (role === "assistant" && text) kids.push(h("button", { class: "sm ghost", style: "margin-top:6px", onclick: () => { status.textContent = speak(text); } }, "Speak"));
-    msgs.append(h("div", { class: "msg " + role }, ...kids)); msgs.scrollTop = msgs.scrollHeight;
+    const kids = [h("div", { class: "btext", dir: "auto" }, text)];
+    if (meta) kids.push(h("div", { class: "bmeta" }, meta));
+    if (role === "assistant") kids.push(h("button", { class: "sm ghost", onclick: () => { speak(text, { onstart: () => setState("speaking") }).then(() => setState("idle")); } }, "Speak"));
+    log.append(h("div", { class: "bubble " + role }, ...kids)); log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight);
   };
-  const send = async () => {
-    const m = input.value.trim(); if (!m) return; input.value = ""; add("user", m); beep("send");
+  const ask = async (text) => {
+    text = text.trim(); if (!text || busy) return; busy = true; input.value = ""; add("user", text); beep("send"); setState("thinking");
     try {
-      const r = await api("/chat", { method: "POST", body: { message: m, conversation_id: conv, project: proj.value || null } });
+      const r = await api("/chat", { method: "POST", body: { message: text, conversation_id: conv } });
       conv = r.conversation_id;
-      const meta = r.handled_by === "command" ? "command (no model)" : r.offline ? "OFFLINE STUB - not an AI" : r.error ? "error" : `${r.provider}/${r.model} - ${r.tokens.in}+${r.tokens.out} tokens - ${r.complexity}`;
-      add("assistant", r.reply, meta + (r.tool_calls.length ? " - tools: " + r.tool_calls.map((t) => t.tool + ":" + t.status).join(", ") : ""));
-      if (r.pending_approvals.length) { add("assistant", "Pending approval(s): " + r.pending_approvals.join(", ") + " - see Tools & Approvals.", ""); beep("approval"); }
+      const meta = r.handled_by === "local" ? "local assistant - rule-based, not AI" : r.handled_by === "command" ? "command" : r.error ? "error" : `${r.provider}/${r.model} - ${r.tokens.in + r.tokens.out} tokens`;
+      add("assistant", r.reply, meta + (r.tool_calls && r.tool_calls.length ? " - tools: " + r.tool_calls.map((t) => t.tool + ":" + t.status).join(", ") : ""));
+      if (r.pending_approvals && r.pending_approvals.length) { add("system", "Waiting for your approval (nothing has run yet)."); log.lastChild.append(h("button", { class: "sm", onclick: () => go("Approvals") }, "Review")); beep("approval"); }
       else beep(r.error ? "error" : "reply");
-      if (PREF.get("autoread", false) && r.reply) status.textContent = speak(r.reply);
-    } catch (e) { add("assistant", "Error: " + e.message, ""); beep("error"); }
+      if (PREF.get("speak", true) && r.reply) { const msg = await speak(r.reply, { onstart: () => setState("speaking") }); if (msg) setState("idle", msg); }
+    } catch (e) { add("system", "Error: " + e.message); beep("error"); }
+    busy = false; if (state !== "listening") setState("idle");
   };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
-  // voice controls
-  const micBtn = h("button", { id: "micBtn", title: "Hold to talk" }, "Hold to talk");
-  const mic = makeMic((t, fin) => { input.value = t; if (fin && PREF.get("autosend", false)) send(); },
-    (st) => { status.textContent = st === "listening" ? "Listening... release to stop" : st === "idle" ? "" : st; micBtn.classList.toggle("danger", st === "listening"); });
-  if (!mic) { micBtn.disabled = true; status.textContent = "Speech recognition is not supported in this browser (use Chrome or Edge)."; }
-  else {
-    const go = (ev) => { ev.preventDefault(); mic.start(); };
-    micBtn.addEventListener("mousedown", go); micBtn.addEventListener("touchstart", go);
-    ["mouseup", "mouseleave", "touchend"].forEach((e) => micBtn.addEventListener(e, () => mic.stop()));
-  }
-  const chk = (label, key, def) => h("label", { class: "row", style: "gap:4px;cursor:pointer" }, h("input", { type: "checkbox", style: "width:auto", checked: PREF.get(key, def) ? true : false, onchange: (e) => PREF.set(key, e.target.checked) }), label);
-  const lang = h("select", { style: "width:auto", onchange: (e) => PREF.set("lang", e.target.value) }, ...[["en-US", "English (US)"], ["ar-SY", "Arabic (Syria)"], ["ar-SA", "Arabic (Saudi)"]].map(([v, l]) => h("option", { value: v, selected: PREF.get("lang", "en-US") === v }, l)));
-  const voiceRow = h("div", { class: "row", style: "margin-top:8px" }, micBtn, "Mic language:", lang, chk("Auto-send after speaking", "autosend", false), chk("Read replies aloud", "autoread", false), chk("Sound effects", "sound", true),
-    h("button", { class: "sm ghost", onclick: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); } }, "Stop speaking"), status);
+  // hold-to-talk
+  const lang = () => PREF.get("lang", "en-US");
+  const holdStart = async (ev) => {
+    if (ev) ev.preventDefault();
+    if (handsfree || busy || state === "listening") return;
+    stopSpeaking(); beep("listen"); setState("listening", "Listening...");
+    const r = await listenOnce(lang(), (t) => setState("listening", t));
+    if (r.text) { setState("thinking"); await ask(r.text); }
+    else setState("idle", MIC_ERR[r.error] || "I didn't hear anything. Hold the button while you speak.");
+  };
+  const holdStop = () => { if (!handsfree) stopListening(); };
+  micBtn.addEventListener("pointerdown", holdStart);
+  ["pointerup", "pointerleave", "pointercancel"].forEach((e) => micBtn.addEventListener(e, holdStop));
+  // hands-free conversation loop
+  const converse = async () => {
+    while (handsfree) {
+      stopSpeaking(); setState("listening", "Listening...");
+      const r = await listenOnce(lang(), (t) => setState("listening", t));
+      if (!handsfree) break;
+      if (r.error && MIC_ERR[r.error] && r.error !== "no-speech" && r.error !== "aborted") { setState("idle", MIC_ERR[r.error]); handsfree = false; break; }
+      if (r.text) await ask(r.text); else await new Promise((res) => setTimeout(res, 400));
+    }
+    convBtn.textContent = "Conversation mode: off"; convBtn.classList.remove("on"); if (state === "listening") setState("idle");
+  };
+  convBtn.addEventListener("click", () => {
+    handsfree = !handsfree; convBtn.classList.toggle("on", handsfree); convBtn.textContent = "Conversation mode: " + (handsfree ? "on" : "off");
+    if (handsfree) { beep("listen"); converse(); } else { stopListening(); stopSpeaking(); }
+  });
+  const speakChk = h("label", { class: "pill chk" }, h("input", { type: "checkbox", checked: PREF.get("speak", true) ? true : false, onchange: (e) => { PREF.set("speak", e.target.checked); if (!e.target.checked) stopSpeaking(); } }), "Speak replies");
+  const stopBtn = h("button", { class: "pill", onclick: () => { handsfree = false; stopListening(); stopSpeaking(); setState("idle"); } }, "Stop");
+  // keyboard: hold Space to talk, Esc to stop
+  const typing = (t) => t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+  const kd = (e) => { if (e.code === "Space" && !e.repeat && !typing(e.target) && e.target.tagName !== "BUTTON") holdStart(e); if (e.key === "Escape") stopBtn.click(); };
+  const ku = (e) => { if (e.code === "Space" && !typing(e.target)) holdStop(); };
+  document.addEventListener("keydown", kd); document.addEventListener("keyup", ku);
+  leave = () => { document.removeEventListener("keydown", kd); document.removeEventListener("keyup", ku); handsfree = false; stopListening(); stopSpeaking(); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
+  const chips = h("div", { class: "chips" }, ...(lang().startsWith("ar") ? CHIPS.ar : CHIPS.en).map((c) => h("button", { class: "chip", onclick: () => { if (c.endsWith(" ")) { input.value = c; input.focus(); } else ask(c); } }, c)));
+  const mode = ai ? h("span", { class: "modeline" }, "AI connected") : h("button", { class: "modeline warn", onclick: () => go("Settings", "AI providers") }, "Local assistant (rule-based, not AI) - tap to connect a free AI");
   if (conv) (await api("/conversations/" + conv)).forEach((m) => add(m.role, m.content));
-  $("#view").replaceChildren(h("div", { class: "panel chat" }, msgs, h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "grow" }, input), proj, h("button", { onclick: send }, "Send")), voiceRow));
+  $("#view").replaceChildren(h("div", { class: "talk" },
+    h("div", { class: "stage" }, mode, orb, caption, h("div", { class: "controls" }, micBtn, convBtn, speakChk, stopBtn), chips),
+    log,
+    h("form", { class: "composer", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, input, h("button", { type: "submit" }, "Send"))));
+  if (window._prefill) { input.value = window._prefill; window._prefill = ""; input.focus(); }
+  if (!conv) add("assistant", ai ? "J.A.R.V.I.S. online. How can I help?" : "J.A.R.V.I.S. online in local mode. I can tell the time, calculate, keep notes and tasks, and check this PC. Say \"what can you do\" for the full list.", ai ? "" : "local assistant - rule-based, not AI");
 }
 
+// ---------------------------------------------------------------- Voice settings
+async function voiceSettings() {
+  const sample = { en: "Good evening. J.A.R.V.I.S. is online and at your service.", ar: "مساء الخير. جارفس جاهز لخدمتك." };
+  const out = h("p", { class: "muted" });
+  const picker = (lang, label) => {
+    const list = voicesFor(lang), cur = pickVoice(lang);
+    const sel = h("select", { onchange: (e) => { PREF.set("voice_" + lang, e.target.value); } },
+      ...(list.length ? list.map((v) => h("option", { value: v.name, selected: cur && v.name === cur.name }, v.name + (isNatural(v) ? "  (natural)" : ""))) : [h("option", {}, "No " + label + " voice installed")]));
+    return h("div", { class: "panel" }, h("h3", {}, label + " voice"), sel,
+      h("div", { class: "row", style: "margin-top:10px" }, h("button", { onclick: async () => { out.textContent = (await speak(sample[lang])) || ""; } }, "Preview"),
+        h("span", { class: "muted" }, list.length ? (list.some(isNatural) ? "Natural voice available" : "Standard voices only") : lang === "ar" ? "Add one: Windows Settings > Time & language > Speech > Add voices" : "")));
+  };
+  const slider = (label, key, min, max, step, def) => {
+    const val = h("span", { class: "muted" }, String(PREF.get(key, def)));
+    return h("label", { class: "slider" }, h("span", {}, label), h("input", { type: "range", min, max, step, value: PREF.get(key, def), oninput: (e) => { PREF.set(key, parseFloat(e.target.value)); val.textContent = e.target.value; } }), val);
+  };
+  const chk = (label, key, def) => h("label", { class: "pill chk" }, h("input", { type: "checkbox", checked: PREF.get(key, def) ? true : false, onchange: (e) => PREF.set(key, e.target.checked) }), label);
+  const mic = h("select", { onchange: (e) => PREF.set("lang", e.target.value) }, ...[["en-US", "English (US)"], ["en-GB", "English (UK)"], ["ar-SY", "Arabic (Syria)"], ["ar-SA", "Arabic (Saudi)"]].map(([v, l]) => h("option", { value: v, selected: PREF.get("lang", "en-US") === v }, l)));
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel tip" }, h("h3", {}, "Make the voice more natural"), h("p", {}, "JARVIS uses the voices installed on your PC. For the most realistic free voices, open JARVIS in ", h("b", {}, "Microsoft Edge"), ": it offers \"Online (Natural)\" neural voices (English and Arabic) at no cost. Chrome offers Google voices. Premium AI voices need a paid speech service."),
+      synth ? h("p", { class: "muted" }, VOICES.length + " voices detected on this device.") : h("p", { class: "err" }, "This browser has no speech synthesis.")),
+    h("div", { class: "grid g2" }, picker("en", "English"), picker("ar", "Arabic")),
+    h("div", { class: "panel" }, h("h3", {}, "Delivery"), slider("Speaking speed", "rate", 0.6, 1.4, 0.05, 1), slider("Pitch", "pitch", 0.6, 1.4, 0.05, 1), slider("Sound-effect volume", "sfxvol", 0, 1, 0.05, 0.5),
+      h("div", { class: "row", style: "margin-top:12px" }, chk("Speak replies", "speak", true), chk("Sound effects", "sound", true))),
+    h("div", { class: "panel" }, h("h3", {}, "Microphone"), h("p", { class: "muted" }, "Language JARVIS listens for. Speech recognition uses the browser's online service, so it needs internet."), mic),
+    out));
+  if (synth && !VOICES.length) setTimeout(() => { loadVoices(); if (tab === "Settings" && sub.Settings === "Voice") voiceSettings(); }, 700);
+}
 
 // ---------------------------------------------------------------- AI Providers
 async function providersTab() {
   const list = await api("/settings/providers");
-  const help = { anthropic: "Key from console.anthropic.com (paid, billed by use). Default models are filled in.",
-                 openai: "Key from platform.openai.com. Enter the model names you want, e.g. model-name:2 (tier 1 fast .. 3 strongest).",
-                 gemini: "Key from aistudio.google.com (has a free tier, limits vary). Enter model names as shown there, e.g. model-name:2." };
+  const help = {
+    anthropic: "Claude. Key from console.anthropic.com (paid, billed by use; a Claude chat subscription does not include API access). Default models are filled in.",
+    openai: "ChatGPT models. Key from platform.openai.com (paid, billed by use; a ChatGPT subscription does not include API access). Type the model names you want, e.g. model-name:2.",
+    gemini: "Google Gemini. Key from aistudio.google.com (has a free tier; limits vary). Type model names as AI Studio shows them, e.g. model-name:2.",
+    deepseek: "DeepSeek (paid, low price). Key from platform.deepseek.com. Docs currently list deepseek-flash and deepseek-v4-pro, so try deepseek-flash:1,deepseek-v4-pro:3.",
+    openrouter: "FREE models through one key: openrouter.ai/settings/keys. Use openrouter/free:1 (a router that picks a free model). Free tier is rate limited (about 50 requests/day without credits).",
+    groq: "FREE tier, very fast. Key from console.groq.com/keys. Try llama-3.1-8b-instant:1,llama-3.3-70b-versatile:2 (check console.groq.com for current names).",
+    ollama: "FREE and private: runs on this PC with no key. Install Ollama (ollama.com), run: ollama pull llama3.2 , keep Ollama running, then enter llama3.2:1 (use the exact name from: ollama list).",
+  };
   const cards = list.map((p) => {
-    const key = h("input", { type: "password", autocomplete: "off", placeholder: p.has_key ? "key saved (" + p.key_hint + ") - paste to replace" : "Paste API key" });
+    const key = h("input", { type: "password", autocomplete: "off", placeholder: p.key_required === false ? "No key needed" : p.has_key ? "key saved (" + p.key_hint + ") - paste to replace" : "Paste API key", disabled: p.key_required === false });
     const models = h("input", { placeholder: "models, e.g. model-id:1,model-id:3", value: p.models });
     const out = h("p", { class: "muted" });
     const st = h("span", {});
-    const setStatus = (v) => st.replaceChildren(badge(v.has_key && !v.needs_models ? "configured_untested" : "missing_credentials", v.has_key ? (v.needs_models ? "key saved, models needed" : "key saved (" + (v.source || "") + ")") : "no key"));
+    const setStatus = (v) => st.replaceChildren(v.key_required === false
+      ? badge(v.needs_models ? "missing_credentials" : "configured_untested", v.needs_models ? "models needed" : "models set (local)")
+      : badge(v.has_key && !v.needs_models ? "configured_untested" : "missing_credentials", v.has_key ? (v.needs_models ? "key saved, models needed" : "key saved (" + (v.source || "") + ")") : "no key"));
     setStatus(p);
     return h("div", { class: "panel" }, h("h3", {}, p.name), h("p", { class: "muted" }, help[p.name]),
       h("p", {}, "Status: ", st, h("span", {}, ""), h("span", { class: "hidden" }, badge(p.has_key && !p.needs_models ? "configured_untested" : "missing_credentials", p.has_key ? "x" : "x"))),
@@ -215,7 +356,7 @@ async function providersTab() {
         p.has_key && p.source === "saved" ? h("button", { class: "danger", onclick: async () => { if (confirm("Remove the saved key?")) { await api("/settings/providers/" + p.name, { method: "DELETE" }); boot(); } } }, "Remove key") : null), out);
   });
   $("#view").replaceChildren(h("div", { class: "grid" },
-    h("div", { class: "panel" }, h("h3", {}, "AI providers"), h("p", {}, "Add at least one key to turn chat from offline mode into real AI answers. Keys are saved only in the ", h("code", {}, "data"), " folder on this computer (not in memory, not in the audit log, never shown again) and apply immediately - no restart.")),
+    h("div", { class: "panel" }, h("h3", {}, "AI providers"), h("p", {}, "Add at least one provider to turn chat from offline mode into real AI answers. Free options: OpenRouter, Groq, Gemini, or Ollama on this PC. Free tiers may log prompts, so keep private data out of them. I cannot create accounts or keys for you. Keys are saved only in the ", h("code", {}, "data"), " folder on this computer (not in memory, not in the audit log, never shown again) and apply immediately - no restart.")),
     h("div", { class: "grid g2" }, ...cards)));
 }
 
@@ -304,5 +445,6 @@ async function roadmap() {
     h("table", {}, h("tr", {}, ...["§", "Requirement area", "Phase", "Status", "What exists / what remains"].map((x) => h("th", {}, x))),
       ...r.map((s) => h("tr", {}, h("td", {}, s.id), h("td", {}, s.title), h("td", {}, "P" + s.phase), h("td", {}, badge(s.status === "implemented" ? "implemented" : s.status === "partial" ? "partial" : "planned", s.status)), h("td", { class: "wrap" }, s.notes))))));
 }
+
 
 if (TOKEN) api("/status").then(boot).catch(() => logout());

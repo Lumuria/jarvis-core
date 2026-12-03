@@ -89,18 +89,41 @@ class AnthropicProvider(_HttpProvider):
             raise ProviderError("anthropic: unexpected response shape") from e
 
 
-class OpenAIProvider(_HttpProvider):
-    name = "openai"
+class OpenAICompatProvider(_HttpProvider):
+    """Any server speaking the OpenAI chat-completions format (OpenAI, DeepSeek, OpenRouter, Groq, Ollama...)."""
+
+    def __init__(self, name, key, base, models, transport=None, path="/v1/chat/completions",
+                 token_param="max_tokens", key_required=True):
+        super().__init__(key, base, models, transport)
+        self.name, self.path, self.token_param, self.key_required = name, path, token_param, key_required
+
+    def available(self):
+        return bool(self.models) and (bool(self.key) or not self.key_required)
 
     async def complete(self, model, system, messages, max_tokens):
-        d = await self._post("/v1/chat/completions", {"Authorization": f"Bearer {self.key}"},
-                             {"model": model, "max_completion_tokens": max_tokens,
-                              "messages": [{"role": "system", "content": system}] + messages})
+        headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+        d = await self._post(self.path, headers, {"model": model, self.token_param: max_tokens,
+                                                  "messages": [{"role": "system", "content": system}] + messages})
         try:
-            return Completion(d["choices"][0]["message"]["content"] or "", d["usage"]["prompt_tokens"],
-                              d["usage"]["completion_tokens"], self.name, model)
-        except (KeyError, IndexError, TypeError) as e:
-            raise ProviderError("openai: unexpected response shape") from e
+            u = d.get("usage") or {}
+            return Completion(d["choices"][0]["message"]["content"] or "", u.get("prompt_tokens", 0),
+                              u.get("completion_tokens", 0), self.name, model)
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
+            raise ProviderError(f"{self.name}: unexpected response shape") from e
+
+
+class OpenAIProvider(OpenAICompatProvider):
+    def __init__(self, key, base, models, transport=None):
+        super().__init__("openai", key, base, models, transport, token_param="max_completion_tokens")
+
+
+# name -> (base url, path, token param, key required). Endpoints checked against each vendor's docs (Dec 2026).
+COMPAT = {
+    "deepseek": ("https://api.deepseek.com", "/chat/completions", "max_tokens", True),
+    "openrouter": ("https://openrouter.ai/api", "/v1/chat/completions", "max_tokens", True),
+    "groq": ("https://api.groq.com/openai", "/v1/chat/completions", "max_tokens", True),
+    "ollama": ("http://127.0.0.1:11434", "/v1/chat/completions", "max_tokens", False),
+}
 
 
 class GeminiProvider(_HttpProvider):
@@ -146,6 +169,9 @@ class Router:
         self.providers = {p.name: p for p in providers}
         self.offline = OfflineProvider()
         self.db, self.settings, self.audit = db, settings, audit
+
+    def has_real_provider(self) -> bool:
+        return any(p.available() for p in self.providers.values())
 
     # ---- classification -------------------------------------------------
     def classify(self, text: str) -> TaskProfile:
@@ -194,7 +220,7 @@ class Router:
     # ---- selection ------------------------------------------------------
     def candidates(self, profile: TaskProfile) -> list[ModelSpec]:
         specs = [m for p in self.providers.values() if p.available() for m in p.models]
-        pref = {"anthropic": 0, "openai": 1, "gemini": 2}
+        pref = {"anthropic": 0, "openai": 1, "gemini": 2, "deepseek": 3, "groq": 4, "openrouter": 5, "ollama": 6}
 
         def key(m):
             pr = self.price(m)

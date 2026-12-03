@@ -27,7 +27,7 @@ def _models(env: str) -> list[tuple[str, int]]:
     return parse_models(os.environ.get(env, ""))
 
 
-PROVIDERS = ("anthropic", "openai", "gemini")
+PROVIDERS = ("anthropic", "openai", "gemini", "deepseek", "openrouter", "groq", "ollama")
 
 
 @dataclass
@@ -46,6 +46,14 @@ class Settings:
     anthropic_models: list = field(default_factory=lambda: [("claude-haiku-5-5", 1), ("claude-sonnet-5-5", 2), ("claude-opus-5-5", 3)])
     openai_models: list = field(default_factory=list)   # must be configured explicitly (not verified here)
     gemini_models: list = field(default_factory=list)
+    deepseek_key: str = ""
+    deepseek_models: list = field(default_factory=list)
+    openrouter_key: str = ""
+    openrouter_models: list = field(default_factory=list)
+    groq_key: str = ""
+    groq_models: list = field(default_factory=list)
+    ollama_key: str = ""   # Ollama needs no key; field kept for uniformity
+    ollama_models: list = field(default_factory=list)
     anthropic_base: str = "https://api.anthropic.com"
     openai_base: str = "https://api.openai.com"
     gemini_base: str = "https://generativelanguage.googleapis.com"
@@ -72,13 +80,11 @@ class Settings:
         s.monthly_budget_usd = float(os.environ.get("JARVIS_MONTHLY_BUDGET_USD", 0))
         s.allow_unpriced = os.environ.get("JARVIS_ALLOW_UNPRICED", "") == "1"
         s.prices = json.loads(os.environ.get("JARVIS_PRICES", "{}"))
-        s.anthropic_key = os.environ.get("JARVIS_ANTHROPIC_API_KEY", "")
-        s.openai_key = os.environ.get("JARVIS_OPENAI_API_KEY", "")
-        s.gemini_key = os.environ.get("JARVIS_GEMINI_API_KEY", "")
-        if _models("JARVIS_ANTHROPIC_MODELS"):
-            s.anthropic_models = _models("JARVIS_ANTHROPIC_MODELS")
-        s.openai_models = _models("JARVIS_OPENAI_MODELS")
-        s.gemini_models = _models("JARVIS_GEMINI_MODELS")
+        for n in PROVIDERS:
+            setattr(s, f"{n}_key", os.environ.get(f"JARVIS_{n.upper()}_API_KEY", ""))
+            m = _models(f"JARVIS_{n.upper()}_MODELS")
+            if m:
+                setattr(s, f"{n}_models", m)
         s.whatsapp_number = os.environ.get("JARVIS_WHATSAPP_NUMBER", "")
         s.token = os.environ.get("JARVIS_TOKEN", "") or s.load_or_create_token()
         s.key_source = {n: ("env" if getattr(s, f"{n}_key") else None) for n in PROVIDERS}

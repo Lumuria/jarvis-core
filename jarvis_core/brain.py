@@ -25,15 +25,15 @@ MAX_STEPS = 4
 
 
 class Brain:
-    def __init__(self, db, memory, router, executor, audit):
-        self.db, self.memory, self.router, self.executor, self.audit = db, memory, router, executor, audit
+    def __init__(self, db, memory, router, executor, audit, local=None):
+        self.db, self.memory, self.router, self.executor, self.audit, self.local = db, memory, router, executor, audit, local
 
     # ------------------------------------------------------------ commands
     def _command(self, msg: str):
         cmd, _, rest = msg.partition(" ")
         rest = rest.strip()
         if cmd == "/help":
-            return "Commands: /remember [category:] text | /recall query | /tools | /help. Anything else goes to the AI model."
+            return "Commands: /remember [category:] text | /recall query | /tools | /help. You can also just talk: \"what time is it\", \"add task ...\", \"check the system\". Anything else goes to the AI model when one is connected."
         if cmd == "/tools":
             return "\n".join(f"L{t['level']} {t['name']} - {t['description']}" for t in self.executor.describe())
         if cmd == "/remember":
@@ -79,6 +79,18 @@ class Brain:
                 self._store(conv, "assistant", reply, {"handled_by": "command"})
                 return {"conversation_id": conv, "reply": reply, "handled_by": "command", "offline": False,
                         "provider": None, "model": None, "tool_calls": [], "pending_approvals": []}
+
+        if self.local is not None:
+            real = self.router.has_real_provider()
+            res = self.local.handle(message, actions_only=real)
+            if res is None and not real:
+                res = {"reply": self.local.fallback(message), "intent": None}
+            if res is not None:
+                self._store(conv, "assistant", res["reply"], {"handled_by": "local", "intent": res["intent"]})
+                self.audit.log("system", "chat.reply", {"conv": conv, "handled_by": "local", "intent": res["intent"]})
+                return {"conversation_id": conv, "reply": res["reply"], "handled_by": "local", "intent": res["intent"],
+                        "offline": not real, "provider": "local", "model": "rule-based", "complexity": None,
+                        "tokens": {"in": 0, "out": 0}, "tool_calls": [], "pending_approvals": []}
 
         profile = self.router.classify(message)
         hits = self.memory.search(message, project=None, limit=5)
