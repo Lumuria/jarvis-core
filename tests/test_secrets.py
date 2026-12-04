@@ -72,7 +72,7 @@ class Exploding(PlainDevBackend):
 
 
 def test_undecryptable_entry_reported_unreadable_never_raises(tmp_path):
-    SecretStore(tmp_path).set("groq", KEY)
+    SecretStore(tmp_path, PlainDevBackend()).set("groq", KEY)
     st = SecretStore(tmp_path, Exploding())
     assert st.get("groq") == (None, "unreadable")
 

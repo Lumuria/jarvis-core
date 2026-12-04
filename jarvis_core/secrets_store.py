@@ -24,26 +24,37 @@ class SecretError(Exception):
 
 
 # ------------------------------------------------------------------ backends
+_WIN = None
+
+
+def _win():
+    """Windows API bindings, created ONCE (argtypes live on shared function objects, so the BLOB class must be shared too)."""
+    global _WIN
+    if _WIN is None:
+        import ctypes
+        from ctypes import wintypes
+
+        class BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.c_void_p)]
+        crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+        P = ctypes.POINTER(BLOB)
+        crypt32.CryptProtectData.argtypes = [P, wintypes.LPCWSTR, P, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, P]
+        crypt32.CryptUnprotectData.argtypes = [P, ctypes.c_void_p, P, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, P]
+        crypt32.CryptProtectData.restype = crypt32.CryptUnprotectData.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        _WIN = (ctypes, BLOB, crypt32, kernel32)
+    return _WIN
+
+
 class DpapiBackend:
     name = "dpapi"
     protection = "windows-dpapi (current user)"
     encrypted = True
 
     def __init__(self, entropy: bytes = ENTROPY):
-        import ctypes
-        from ctypes import wintypes
         self.entropy = entropy
-        self.ct = ctypes
-
-        class BLOB(ctypes.Structure):
-            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.c_void_p)]
-        self.BLOB = BLOB
-        self.crypt32, self.kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
-        self.crypt32.CryptProtectData.argtypes = [ctypes.POINTER(BLOB), wintypes.LPCWSTR, ctypes.POINTER(BLOB), ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(BLOB)]
-        self.crypt32.CryptUnprotectData.argtypes = [ctypes.POINTER(BLOB), ctypes.c_void_p, ctypes.POINTER(BLOB), ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(BLOB)]
-        self.crypt32.CryptProtectData.restype = self.crypt32.CryptUnprotectData.restype = wintypes.BOOL
-        self.kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-        self.kernel32.LocalFree.restype = ctypes.c_void_p
+        self.ct, self.BLOB, self.crypt32, self.kernel32 = _win()
 
     def _in(self, data: bytes):
         buf = self.ct.create_string_buffer(data, len(data))
