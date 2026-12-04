@@ -6,6 +6,9 @@ _PATTERNS = [
     r"sk-ant-[A-Za-z0-9_\-]{16,}",
     r"AIza[0-9A-Za-z_\-]{30,}",
     r"gh[pousr]_[A-Za-z0-9]{20,}",
+    r"github_pat_[A-Za-z0-9_]{20,}",
+    r"gsk_[A-Za-z0-9]{20,}",          # Groq
+    r"xai-[A-Za-z0-9]{20,}",          # xAI
     r"xox[abprs]-[A-Za-z0-9\-]{10,}",
     r"AKIA[0-9A-Z]{16}",
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----",

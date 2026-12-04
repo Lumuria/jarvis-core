@@ -71,6 +71,9 @@ class Settings:
     rate_limit_per_min: int = 240
     whatsapp_number: str = ""                # reserved for Phase 4; unused today
     key_source: dict = field(default_factory=lambda: {n: None for n in PROVIDERS})
+    key_status: dict = field(default_factory=dict)       # provider -> "ok" | "unreadable" (saved key exists but cannot be decrypted)
+    migration_error: str | None = None
+    _store: object = field(default=None, repr=False)
 
     @property
     def db_path(self) -> Path:
@@ -125,21 +128,65 @@ class Settings:
             json.dump(d, f)
         os.replace(tmp, self.provider_file)
 
+    # ---- credentials: DPAPI-encrypted on Windows (see secrets_store.py); metadata (models, free flag) stays in provider_settings.json
+    @property
+    def secret_store(self):
+        if self._store is None:
+            from .secrets_store import SecretStore
+            self._store = SecretStore(self.data_dir)
+        return self._store
+
+    def migrate_legacy_keys(self) -> list[str]:
+        """Move plaintext keys from the old provider_settings.json into the secret store.
+        Crash-safe order: (1) write+verify every key in the store (each write atomic), (2) only then remove the plaintext copy
+        (atomic rewrite). Interrupted at any point -> the next start finds either the plaintext (still intact) or both, and finishes."""
+        d = self._read_saved()
+        legacy = {n: v["key"] for n, v in d.items() if isinstance(v, dict) and isinstance(v.get("key"), str) and v["key"]}
+        if not legacy:
+            return []
+        store = self.secret_store
+        for n, k in legacy.items():
+            if store.get(n)[0] != k:
+                store.set(n, k)
+        for n, k in legacy.items():
+            if store.get(n)[0] != k:
+                raise RuntimeError("verification of migrated credential failed; plaintext file left untouched")
+        for n in legacy:
+            d[n].pop("key", None)
+        self._write_saved(d)
+        return sorted(legacy)
+
     def apply_saved_providers(self):
-        for n, v in self._read_saved().items():
-            if n in PROVIDERS:
-                if v.get("key") and not getattr(self, f"{n}_key"):
-                    setattr(self, f"{n}_key", v["key"]); self.key_source[n] = "saved"
+        self.migration_error = None
+        try:
+            self.migrate_legacy_keys()
+        except Exception as e:            # never lose a working key because migration failed: keep using the legacy copy this session
+            self.migration_error = f"{type(e).__name__}: {e}"[:200]
+        saved = self._read_saved()
+        for n, v in saved.items():
+            if n in PROVIDERS and isinstance(v, dict):
                 if v.get("free"):
                     self.free_providers.add(n)
                 if v.get("models"):
                     setattr(self, f"{n}_models", [tuple(m) for m in v["models"]])
+                if v.get("key") and not getattr(self, f"{n}_key"):       # only present if migration failed
+                    setattr(self, f"{n}_key", v["key"]); self.key_source[n] = "saved-legacy"; self.key_status[n] = "ok"
+        store = self.secret_store
+        for n in PROVIDERS:
+            if getattr(self, f"{n}_key"):
+                continue
+            val, st = store.get(n)
+            if st == "ok":
+                setattr(self, f"{n}_key", val); self.key_source[n] = "saved"; self.key_status[n] = "ok"
+            elif st == "unreadable":
+                self.key_status[n] = "unreadable"
 
     def save_provider(self, name: str, key: str | None, models: list | None, free: bool | None = None):
         d = self._read_saved(); cur = d.get(name, {})
         if key is not None:
-            cur["key"] = key
-            setattr(self, f"{name}_key", key); self.key_source[name] = "saved"
+            self.secret_store.set(name, key)          # encrypted first; if this raises nothing else changes
+            cur.pop("key", None)                      # never keep a plaintext copy next to it
+            setattr(self, f"{name}_key", key); self.key_source[name] = "saved"; self.key_status[name] = "ok"
         if models is not None:
             cur["models"] = [list(m) for m in models]
             setattr(self, f"{name}_models", [tuple(m) for m in models])
@@ -150,11 +197,12 @@ class Settings:
         self._write_saved(d)
 
     def remove_provider_key(self, name: str):
+        self.secret_store.delete(name)
         d = self._read_saved()
         if name in d:
             d[name].pop("key", None)
             self._write_saved(d)
-        setattr(self, f"{name}_key", ""); self.key_source[name] = None
+        setattr(self, f"{name}_key", ""); self.key_source[name] = None; self.key_status.pop(name, None)
 
     def load_or_create_token(self) -> str:
         p = self.data_dir / "admin.token"

@@ -296,7 +296,8 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         return {"name": n, "has_key": bool(key), "key_hint": ("..." + key[-4:]) if len(key) >= 12 else ("set" if key else ""),
                 "source": s.key_source.get(n), "models": ",".join(f"{m}:{t}" for m, t in models), "needs_models": not models,
                 "key_required": getattr(app.router_.providers.get(n), "key_required", True),
-                "free_declared": n in s.free_providers or n == "ollama", **{"state": app.router_.provider_state(n)["state"], "state_detail": app.router_.provider_state(n)["detail"]}}
+                "free_declared": n in s.free_providers or n == "ollama",
+                "key_unreadable": s.key_status.get(n) == "unreadable", "key_protection": s.secret_store.info()["protection"], **{"state": app.router_.provider_state(n)["state"], "state_detail": app.router_.provider_state(n)["detail"]}}
 
     def _apply_live(n):
         p = app.router_.providers.get(n)
@@ -322,10 +323,46 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             raise HTTPException(422, str(e))
         if key is None and models is None and b.free is None:
             raise HTTPException(422, "nothing to save")
-        s.save_provider(name, key, models, b.free)
+        try:
+            s.save_provider(name, key, models, b.free)
+        except Exception as e:
+            raise HTTPException(500, f"could not store the key securely ({type(e).__name__}); nothing was saved")
         _apply_live(name)
         app.audit.log("user", "provider.configure", {"provider": name, "key_changed": key is not None, "models_changed": models is not None})
         return _provider_view(name)
+
+    @app.post("/api/settings/providers/{name}/rotate", dependencies=A)
+    async def prov_rotate(name: str, b: ProviderIn):
+        """Replace the key, verify the NEW key with a real request, and roll back to the old key if it fails."""
+        if name not in PROVIDERS:
+            raise HTTPException(404, "unknown provider")
+        if s.key_source.get(name) == "env":
+            raise HTTPException(409, "this key comes from an environment variable; change it there and restart")
+        new = (b.api_key or "").strip()
+        if len(new) < 20 or any(c.isspace() for c in new):
+            raise HTTPException(422, "that does not look like an API key")
+        old = getattr(s, f"{name}_key")
+        try:
+            s.save_provider(name, new, None)
+        except Exception as e:
+            raise HTTPException(500, f"could not store the key securely ({type(e).__name__}); old key kept")
+        _apply_live(name); app.router_.health.pop(name, None)
+        res = await app.router_.test_provider(name)
+        rolled = False
+        if not res["ok"]:
+            rolled = True
+            if old:
+                s.save_provider(name, old, None)
+            else:
+                s.remove_provider_key(name)
+            _apply_live(name); app.router_.health.pop(name, None)
+        app.audit.log("user", "provider.rotate", {"provider": name, "ok": res["ok"], "rolled_back": rolled}, ok=res["ok"])
+        return {"ok": res["ok"], "detail": res["detail"], "rolled_back": rolled}
+
+    @app.get("/api/security/credentials", dependencies=A)
+    def cred_info():
+        i = s.secret_store.info()
+        return {**i, "migration_error": s.migration_error, "providers": {n: (s.key_status.get(n) or ("env" if s.key_source.get(n) == "env" else "none")) for n in PROVIDERS}}
 
     @app.delete("/api/settings/providers/{name}", dependencies=A)
     def prov_del(name: str):

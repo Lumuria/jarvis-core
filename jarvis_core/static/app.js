@@ -346,7 +346,7 @@ async function voiceSettings() {
 
 // ---------------------------------------------------------------- AI Providers
 async function providersTab() {
-  const list = await api("/settings/providers");
+  const list = await api("/settings/providers"), cred = await api("/security/credentials");
   const help = {
     anthropic: "Claude. Key from console.anthropic.com (paid, billed by use; a Claude chat subscription does not include API access). Default models are filled in.",
     openai: "ChatGPT models. Key from platform.openai.com (paid, billed by use; a ChatGPT subscription does not include API access). Type the model names you want, e.g. model-name:2.",
@@ -369,6 +369,7 @@ async function providersTab() {
       : badge(v.has_key && !v.needs_models ? "configured_untested" : "missing_credentials", v.has_key ? (v.needs_models ? "key saved, models needed" : "key saved (" + (v.source || "") + ")") : "no key"));
     setStatus(p);
     return h("div", { class: "panel" }, h("h3", {}, p.name), h("p", { class: "muted" }, help[p.name]),
+      p.key_unreadable ? h("p", { class: "err" }, "A saved key exists but cannot be decrypted (different Windows user or damaged file). Paste the key again.") : null,
       h("p", {}, "Status: ", st, h("span", {}, ""), h("span", { class: "hidden" }, badge(p.has_key && !p.needs_models ? "configured_untested" : "missing_credentials", p.has_key ? "x" : "x"))),
       key, h("div", { style: "height:8px" }), models,
       p.name === "ollama" ? null : h("label", { class: "pill chk", style: "margin-top:8px" }, h("input", { type: "checkbox", checked: p.free_declared ? true : false, onchange: async (e) => { await api("/settings/providers/" + p.name, { method: "POST", body: { free: e.target.checked } }); out.textContent = e.target.checked ? "Marked free: JARVIS may use this provider while billing mode is free-only. Only tick this if you verified it on the provider's site." : "Unmarked: JARVIS will not use it while billing is free-only."; } }), "Free for my account (I verified this)"), h("div", { class: "row", style: "margin-top:10px" },
@@ -381,9 +382,17 @@ async function providersTab() {
             out.className = r.ok ? "" : "err"; out.textContent = (r.ok ? "WORKS: " : "TEST FAILED: ") + r.detail; if (r.ok) setTimeout(boot, 1500);
           } catch (e) { out.className = "err"; out.textContent = e.message; }
         } }, "Save & test"),
+        p.has_key && p.source === "saved" ? h("button", { class: "ghost", title: "Replace the key and verify the new one with a real request; the old key is restored if it fails", onclick: async () => {
+          if (!key.value.trim()) { out.className = "err"; out.textContent = "Paste the NEW key above first."; return; }
+          out.className = "muted"; out.textContent = "Verifying the new key...";
+          try { const r = await api(`/settings/providers/${p.name}/rotate`, { method: "POST", body: { api_key: key.value.trim() } }); key.value = ""; out.className = r.ok ? "" : "err"; out.textContent = r.ok ? "Key replaced and verified: " + r.detail : "New key failed (" + r.detail + "). The old key was restored."; if (r.ok) setTimeout(boot, 1500); }
+          catch (e) { out.className = "err"; out.textContent = e.message; } } }, "Rotate key") : null,
         p.has_key && p.source === "saved" ? h("button", { class: "danger", onclick: async () => { if (confirm("Remove the saved key?")) { await api("/settings/providers/" + p.name, { method: "DELETE" }); boot(); } } }, "Remove key") : null), out);
   });
   $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel " + (cred.encrypted ? "tip" : "pending") }, h("h3", {}, "How your keys are protected"),
+      h("p", {}, cred.encrypted ? "Keys are encrypted with Windows DPAPI for your Windows account (only you, on this PC, can decrypt them)." : "WARNING: this is a development environment: keys are stored WITHOUT encryption (file permissions only). Windows DPAPI is used only in the Windows app."),
+      cred.problem ? h("p", { class: "err" }, cred.problem) : null, cred.migration_error ? h("p", { class: "err" }, "Key migration problem: " + cred.migration_error + " (your keys still work)") : null),
     h("div", { class: "panel" }, h("h3", {}, "AI providers"), h("p", {}, "Add at least one provider to turn chat from offline mode into real AI answers. Billing is locked to free-only: a provider is used only if it is free by nature (Ollama, OpenRouter free models) or you tick the Free box after verifying it. Free options: OpenRouter, Groq, GitHub Models, Gemini, or Ollama on this PC. Free tiers may log prompts, so keep private data out of them. I cannot create accounts or keys for you. Keys are saved only in the ", h("code", {}, "data"), " folder on this computer (not in memory, not in the audit log, never shown again) and apply immediately - no restart.")),
     h("div", { class: "grid g2" }, ...cards)));
 }

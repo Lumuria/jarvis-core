@@ -270,6 +270,8 @@ class Router:
         p = self.providers.get(name)
         if p is None or name in self.settings.disabled_providers:
             return {"state": "DISABLED", "detail": "disabled by configuration" if p else "unknown provider"}
+        if self.settings.key_status.get(name) == "unreadable":
+            return {"state": "NOT_CONFIGURED", "detail": "a saved key exists but cannot be decrypted (different Windows user or damaged file); enter the key again"}
         if not p.available():
             return {"state": "NOT_CONFIGURED", "detail": "no API key or no models configured"}
         h = self.health.get(name)

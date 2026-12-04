@@ -441,8 +441,13 @@ def test_save_key_enables_provider_live_and_never_leaks(make_app, settings):
     for path in ["/api/status", "/api/settings/providers", "/api/audit?limit=200", "/api/usage"]:
         assert KEY not in c.get(path).text, path
     assert KEY not in json.dumps(app.audit.list(500))
-    f = settings.provider_file
-    assert KEY in f.read_text(encoding="utf-8") and (os.name == "nt" or (os.stat(f).st_mode & 0o777) == 0o600)
+    assert KEY not in settings.provider_file.read_text(encoding="utf-8")          # metadata file never holds the key
+    sec = settings.data_dir / "secrets.dat"
+    raw = sec.read_bytes()
+    if os.name == "nt":
+        assert KEY.encode() not in raw and KEY.encode("utf-16-le") not in raw       # DPAPI-encrypted
+    else:
+        assert KEY.encode() in raw and (os.stat(sec).st_mode & 0o777) == 0o600      # dev fallback: plaintext, owner-only (reported as such)
 
 
 def test_saved_key_survives_restart_and_can_be_removed(make_app, settings):
