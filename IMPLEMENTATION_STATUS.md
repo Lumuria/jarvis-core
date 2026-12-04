@@ -68,10 +68,10 @@ Evidence: GitHub Actions run 47418228119 on `windows-latest`, commit 49e2b93: 16
 | Dependency pinning | Added: fastapi 0.165.1 + opentelemetry-api 1.46.0 crashed every API test on a fresh install; requirements are now pinned to the last green set | CI run 47417522241 |
 
 ## Slice 5 - Windows toast + reliable background reminders  (DONE, one thing cannot be proven by CI)
-Evidence: GitHub Actions `windows-latest` run 47423121506 (commit 7a31b78): 180 passed, 3 skipped; cross-user DPAPI step still PASS.
+Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 passed, 3 skipped; cross-user DPAPI step still PASS.
 | Item | Status | Evidence |
 |---|---|---|
-| Native toast via WinRT/PowerShell with JARVIS's own registered AppUserModelID (HKCU, no admin) | **Windows accepted it on a real runner**: `setting=Enabled`, toast stored in Action Center history | `test_real_toast_call_executes_and_reports_honestly`, `test_real_aumid_registration_in_registry` |
+| Native toast via WinRT/PowerShell with JARVIS's own registered AppUserModelID (HKCU, no admin) | **Windows accepted it on a real runner**: `setting=Enabled`, toast stored in Action Center history (count >= 1 asserted) | `test_real_toast_call_executes_and_reports_honestly`, `test_real_aumid_registration_in_registry` |
 | A human actually SEEing the pop-up | **NOT VERIFIED** - CI has no interactive desktop. Use the new "Send test notification" button on your PC. | - |
 | Honest reporting: notifications disabled / Focus Assist / unknown state is reported as a problem, never as success | Done | `test_disabled_notifications_are_reported_not_hidden`, `test_unknown_state_is_not_claimed_as_displayed` |
 | Toast text can't inject PowerShell (passed via env vars) | Done | `test_text_goes_through_environment_not_script_text` |
