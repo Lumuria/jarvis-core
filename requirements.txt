@@ -1,5 +1,12 @@
-fastapi
-uvicorn[standard]
-httpx
-pytest
-tzdata
+# Pinned to the versions of the last fully green Windows CI run (2026-12-04).
+# fastapi 0.165.1 + opentelemetry-api 1.46.0 crash (fastapi/telemetry calls _logs.get_logger with a signature 1.46 no longer accepts),
+# so opentelemetry-api is held below 1.46 until upstream fixes it.
+fastapi==0.165.1
+starlette==1.10.0
+pydantic==2.14.4
+uvicorn[standard]==0.55.0
+httpx==0.29.0
+websockets==17.4
+opentelemetry-api==1.45.3
+pytest==9.2.0
+tzdata==2026.6
