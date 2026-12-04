@@ -413,7 +413,7 @@ async function reminders() {
       r.status !== "done" ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${r.id}/done`, { method: "POST" }); boot(); } }, "Done") : null,
       h("button", { class: "sm ghost", onclick: async () => { const t = prompt("New text", r.title); if (t && t.trim()) { await api(`/reminders/${r.id}`, { method: "PATCH", body: { title: t.trim() } }); boot(); } } }, "Edit"),
       h("button", { class: "sm danger", onclick: async () => { if (confirm("Delete this reminder?")) { await api(`/reminders/${r.id}`, { method: "DELETE" }); boot(); } } }, "Delete"))));
-  const su = await api("/system/startup"), perm = window.Notification ? Notification.permission : "unsupported";
+  const tmsg = h("p", { class: "muted" }), su = await api("/system/startup"), perm = window.Notification ? Notification.permission : "unsupported";
   $("#view").replaceChildren(h("div", { class: "grid" },
     h("div", { class: "panel" }, h("h3", {}, "New reminder"),
       h("div", { class: "row" }, h("div", { class: "grow" }, title), when, rec),
@@ -427,8 +427,9 @@ async function reminders() {
       h("div", { class: "row" },
         su.supported ? h("button", { onclick: async () => { await api("/system/startup?enable=" + !su.enabled, { method: "POST" }); boot(); } }, su.enabled ? "Stop starting with Windows" : "Start JARVIS with Windows") : h("span", { class: "muted" }, "Start-with-Windows is available in the Windows app only."),
         su.supported ? badge(su.enabled ? "operational" : "partial", su.enabled ? "starts at login" : "not registered") : null,
+        h("button", { class: "ghost", onclick: async () => { tmsg.className = "muted"; tmsg.textContent = "Sending..."; try { const r = await api("/system/test-notification", { method: "POST" }); beep("approval"); tmsg.className = r.windows_toast === false ? "err" : "muted"; tmsg.textContent = "In-app: sent. Windows notification: " + (r.windows_toast === null ? "n/a (" + r.detail + ")" : (r.windows_toast ? "OK - " : "PROBLEM - ") + r.detail); } catch (e) { tmsg.className = "err"; tmsg.textContent = e.message; } } }, "Send test notification"),
         perm !== "granted" && perm !== "unsupported" ? h("button", { class: "ghost", onclick: async () => { await Notification.requestPermission(); boot(); } }, "Allow browser notifications") : null,
-        h("span", { class: "muted" }, "Browser notifications: " + perm)))));
+        h("span", { class: "muted" }, "Browser notifications: " + perm)), tmsg)));
 }
 
 // ---------------------------------------------------------------- Backups

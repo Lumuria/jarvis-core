@@ -441,6 +441,19 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             raise HTTPException(404, "no such notification")
         return {"acked": nid}
 
+    @app.post("/api/system/test-notification", dependencies=A)
+    def test_notification():
+        """Fire a real test notification through every channel and report each channel's honest result."""
+        n = app.scheduler.notifier
+        res = {"in_app": True, "windows_toast": None, "detail": "Windows toast only exists in the Windows app"}
+        if n is not None and n.available():
+            ok, detail = n.notify("J.A.R.V.I.S. test", "If you can read this, Windows notifications work.")
+            res["windows_toast"], res["detail"] = ok, detail
+        app.db.execute("INSERT INTO notifications(ts,kind,title,body,delivery) VALUES(?,?,?,?,?)",
+                       (time.time(), "test", "Test notification", "This is a test.", "in-app" + (f"; windows-toast: {res['detail']}" if res["windows_toast"] is not None else "")))
+        app.audit.log("user", "notification.test", {"windows_toast": res["windows_toast"]})
+        return res
+
     @app.get("/api/system/startup", dependencies=A)
     def startup_status():
         return app.startup.status()

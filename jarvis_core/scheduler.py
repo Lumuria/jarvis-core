@@ -82,26 +82,63 @@ def next_due(due: float, rec: str, tz_name: str | None, now: float) -> float | N
             return cand.timestamp()
 
 
+AUMID = "JARVIS.Core"
+
+
+def parse_toast_output(rc: int, out: str, err: str) -> tuple[bool, str]:
+    """Interpret the PowerShell result. 'Enabled' is the only setting under which Windows actually displays the toast."""
+    if rc != 0:
+        return False, ("PowerShell/toast API failed: " + (err or out or "no output").strip())[:200]
+    kv = dict(p.split("=", 1) for p in out.strip().replace("\r", "").split(";") if "=" in p)
+    setting = kv.get("setting", "unknown")
+    if setting != "Enabled":
+        return False, f"toast handed to Windows but notifications are '{setting}' for JARVIS (check Windows Settings > System > Notifications, Focus Assist / Do Not Disturb)"
+    return True, f"toast accepted by Windows (setting=Enabled, items in Action Center history={kv.get('history', 'n/a')})"
+
+
 class WindowsToast:
-    """Best-effort native toast through PowerShell (Windows only). Text is passed via environment variables, never interpolated."""
-    PS = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
+    """Native toast through the WinRT API via PowerShell (Windows only).
+    JARVIS registers its own AppUserModelID in HKCU (no admin needed) - without it Windows often drops toasts from unpackaged apps.
+    Text is passed via environment variables, never interpolated into the script."""
+    PS = ("$ErrorActionPreference='Stop';"
+          "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
           "$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
           "$n=$x.GetElementsByTagName('text');"
           "$n.Item(0).AppendChild($x.CreateTextNode($env:JV_TITLE)) | Out-Null;$n.Item(1).AppendChild($x.CreateTextNode($env:JV_BODY)) | Out-Null;"
-          "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('J.A.R.V.I.S.').Show([Windows.UI.Notifications.ToastNotification]::new($x))")
+          "$no=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:JV_AUMID);$set=$no.Setting.ToString();"
+          "$no.Show([Windows.UI.Notifications.ToastNotification]::new($x));"
+          "$h='n/a';try{$h=[Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($env:JV_AUMID).Count}catch{};"
+          "Write-Output ('setting='+$set+';history='+$h)")
+
+    def __init__(self, runner=None, reg=None):
+        self.runner, self._reg, self.registered = runner or subprocess.run, reg, False
 
     def available(self) -> bool:
         return os.name == "nt"
+
+    def register_app_id(self) -> bool:
+        reg = self._reg
+        if reg is None:
+            if os.name != "nt":
+                return False
+            import winreg as reg
+        with reg.CreateKeyEx(reg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{AUMID}", 0, reg.KEY_SET_VALUE) as k:
+            reg.SetValueEx(k, "DisplayName", 0, reg.REG_SZ, "J.A.R.V.I.S.")
+            reg.SetValueEx(k, "ShowInSettings", 0, reg.REG_DWORD, 1)
+        self.registered = True
+        return True
 
     def notify(self, title: str, body: str) -> tuple[bool, str]:
         if not self.available():
             return False, "not Windows"
         try:
-            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", self.PS], capture_output=True, text=True, timeout=15,
-                               env={**os.environ, "JV_TITLE": title[:200], "JV_BODY": body[:300]})
-            return r.returncode == 0, "toast sent" if r.returncode == 0 else (r.stderr or "powershell failed")[:150]
+            if not self.registered:
+                self.register_app_id()
+            r = self.runner(["powershell", "-NoProfile", "-NonInteractive", "-Command", self.PS], capture_output=True, text=True, timeout=20,
+                            env={**os.environ, "JV_TITLE": title[:200], "JV_BODY": body[:300], "JV_AUMID": AUMID})
+            return parse_toast_output(r.returncode, r.stdout, r.stderr)
         except Exception as e:
-            return False, f"{type(e).__name__}"
+            return False, f"{type(e).__name__}: {str(e)[:120]}"
 
 
 class Scheduler:
