@@ -114,7 +114,7 @@ class WindowsToast:
           "$step='notifier';$no=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:JV_AUMID);"
           "if($no -eq $null){throw 'CreateToastNotifier returned null'};$set='unknown';if($no.Setting -ne $null){$set=$no.Setting.ToString()};"
           "$step='show';$no.Show([Windows.UI.Notifications.ToastNotification]::new($x));"
-          "$h='n/a';try{$h=[Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($env:JV_AUMID).Count}catch{};"
+          "$h='n/a';try{$h=@([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($env:JV_AUMID)).Count}catch{};"
           "Write-Output ('setting='+$set+';history='+$h)"
           "}catch{[Console]::Error.WriteLine('step='+$step+': '+$_.Exception.Message);exit 1}")
 

@@ -69,3 +69,6 @@ def test_real_toast_call_executes_and_reports_honestly(capsys):
     with capsys.disabled():
         print(f"\nREAL TOAST RESULT ok={ok} detail={detail}")
     assert "PowerShell/toast API failed" not in detail, detail          # the API call itself must not error
+    if ok:                                                              # Windows says Enabled AND the toast is stored in the Action Center history
+        import re
+        assert int(re.search(r"history=(\d+)", detail).group(1)) >= 1, detail

@@ -31,7 +31,7 @@ Last updated: 2026-12-04 (slices 1-3). Statuses are exact; nothing is listed as 
 | Natural language EN/AR ("remind me in 10 minutes...", "ذكرني بعد 5 دقائق...") | Done | `test_parse_*`, `test_chat_sets_real_reminder` |
 | Dashboard Reminders tab + toast (snooze/done/dismiss) + browser notification | Done, browser-tested (Chrome, headless) | manual Playwright run |
 | Start-with-Windows (HKCU Run key, `--background`) | Logic tested with fake registry; real-registry round trip **passed on Windows CI** (run 9155353). It first failed on a fresh profile with no Run key; fixed with CreateKeyEx | `test_startup_manager_logic_*`, `test_real_windows_registry_roundtrip` |
-| Windows toast notification (PowerShell) | Written, **never run on Windows** - best effort; in-app notification is the guaranteed channel | - |
+| Windows toast notification (PowerShell) | Superseded: see Slice 5 (verified accepted by Windows on CI) | - |
 | Alerts when JARVIS is closed | **Not possible by design.** Missed ones appear on next start. | - |
 
 ## Slice 3 - Backup, restore, memory export  (DONE, with limits)
@@ -66,6 +66,24 @@ Evidence: GitHub Actions run 47418228119 on `windows-latest`, commit 49e2b93: 16
 | Non-Windows fallback labelled "NOT encrypted, file-permissions-only" in API and UI | Done | `test_default_backend_matches_os_and_is_labelled_honestly` |
 | Admin token (`data/admin.token`) | **Not DPAPI-protected** (owner-only file permissions) | see SECURITY_STATUS.md |
 | Dependency pinning | Added: fastapi 0.165.1 + opentelemetry-api 1.46.0 crashed every API test on a fresh install; requirements are now pinned to the last green set | CI run 47417522241 |
+
+## Slice 5 - Windows toast + reliable background reminders  (DONE, one thing cannot be proven by CI)
+Evidence: GitHub Actions `windows-latest` run 47423121506 (commit 7a31b78): 180 passed, 3 skipped; cross-user DPAPI step still PASS.
+| Item | Status | Evidence |
+|---|---|---|
+| Native toast via WinRT/PowerShell with JARVIS's own registered AppUserModelID (HKCU, no admin) | **Windows accepted it on a real runner**: `setting=Enabled`, toast stored in Action Center history | `test_real_toast_call_executes_and_reports_honestly`, `test_real_aumid_registration_in_registry` |
+| A human actually SEEing the pop-up | **NOT VERIFIED** - CI has no interactive desktop. Use the new "Send test notification" button on your PC. | - |
+| Honest reporting: notifications disabled / Focus Assist / unknown state is reported as a problem, never as success | Done | `test_disabled_notifications_are_reported_not_hidden`, `test_unknown_state_is_not_claimed_as_displayed` |
+| Toast text can't inject PowerShell (passed via env vars) | Done | `test_text_goes_through_environment_not_script_text` |
+| Real-process reminder firing (actual `python -m jarvis_core`, real scheduler thread) | Verified on Linux **and Windows CI** | `test_real_process_fires_reminder_in_background_thread` |
+| Hard kill (crash) then restart: overdue reminder delivered exactly once as MISSED, not duplicated after further restarts | Verified on Linux and Windows CI | `test_hard_kill_then_restart_delivers_once_and_never_twice` |
+| Future reminder survives a hard kill and still fires | Verified on Linux and Windows CI | `test_future_reminder_survives_kill_and_still_fires` |
+| Single instance per data folder (second copy refused, exit 3; lock auto-released when the process dies) | Verified on Linux and Windows CI | `test_second_instance_refused_and_lock_survives_crash` |
+| Start-with-Windows: the REAL registered command string, executed like Windows would, brings JARVIS up | Verified on Windows CI (uses the dev `python -m` form; the packaged exe form is the same code path but not separately run) | `test_registered_startup_command_really_starts_jarvis` |
+| `--background`: console window hidden (Windows), log written to `data/jarvis.log` | Log verified; **hidden window not verifiable on CI** | `test_real_process_fires_*` (log) |
+| "Send test notification" button (reports each channel honestly) | Done | `test_test_notification_endpoint_reports_channels_honestly` |
+| Reminders while JARVIS is not running | **Impossible by design**; missed ones show on next start | - |
+| Reminders while the PC is asleep | Fire late as MISSED when it wakes (same code path as restart); not separately tested | - |
 
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
