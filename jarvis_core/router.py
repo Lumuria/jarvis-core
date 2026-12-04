@@ -122,6 +122,8 @@ COMPAT = {
     "deepseek": ("https://api.deepseek.com", "/chat/completions", "max_tokens", True),
     "openrouter": ("https://openrouter.ai/api", "/v1/chat/completions", "max_tokens", True),
     "groq": ("https://api.groq.com/openai", "/v1/chat/completions", "max_tokens", True),
+    "github": ("https://models.github.ai", "/inference/chat/completions", "max_tokens", True),   # PAT with models:read
+    "xai": ("https://api.x.ai", "/v1/chat/completions", "max_tokens", True),
     "ollama": ("http://127.0.0.1:11434", "/v1/chat/completions", "max_tokens", False),
 }
 
@@ -167,6 +169,7 @@ _CODE = re.compile(r"(?i)(```|\bdef \b|\bclass \b|\bfunction\b|\bSELECT\b|\bbug\
 class Router:
     def __init__(self, providers: list[Provider], db, settings, audit=None):
         self.providers = {p.name: p for p in providers}
+        self.health: dict = {}
         self.offline = OfflineProvider()
         self.db, self.settings, self.audit = db, settings, audit
 
@@ -217,14 +220,74 @@ class Router:
             return False, f"monthly budget ${b:.2f} would be exceeded"
         return True, ""
 
-    # ---- selection ------------------------------------------------------
+    # ---- billing guard (server-side; paid calls never happen unless explicitly enabled) ----
+    def is_free(self, spec) -> bool:
+        if spec.provider == "ollama":
+            return True  # local inference
+        if spec.provider == "openrouter" and (spec.id.endswith(":free") or spec.id == "openrouter/free"):
+            return True
+        if spec.provider in self.settings.free_providers:
+            return True
+        return f"{spec.provider}:{spec.id}" in self.settings.free_models  # only what the user declared free
+
+    def paid_allowed(self) -> bool:
+        return bool(self.settings.allow_paid) and self.settings.billing_mode == "paid_allowed"
+
+    def _billing_ok(self, spec) -> tuple[bool, str]:
+        if self.is_free(spec) or self.paid_allowed():
+            return True, ""
+        return False, ("not verified as free; paid/unknown-cost models are blocked (JARVIS_BILLING_MODE=free_only). "
+                       "Verify the free tier on the provider's site and add it to JARVIS_FREE_MODELS, or explicitly set "
+                       "JARVIS_ALLOW_PAID=true and JARVIS_BILLING_MODE=paid_allowed")
+
+    # ---- provider health / state ----
+    COOLDOWN_S = 60
+
+    @staticmethod
+    def classify_error(msg: str) -> str:
+        m = msg.lower()
+        if "http 401" in m or "http 403" in m or "invalid api key" in m or "incorrect api key" in m:
+            return "INVALID_KEY"
+        if "quota" in m or "insufficient" in m or "credit" in m or "billing" in m:
+            return "QUOTA_EXCEEDED"
+        if "http 429" in m or "rate limit" in m:
+            return "RATE_LIMITED"
+        return "UNAVAILABLE"
+
+    def _health_fail(self, name, msg):
+        st = self.classify_error(msg)
+        h = self.health.get(name, {})
+        self.health[name] = {"state": st, "ts": time.time(), "detail": msg[:200], "fails": h.get("fails", 0) + 1}
+
+    def _health_ok(self, name, detail=""):
+        self.health[name] = {"state": "CONNECTED", "ts": time.time(), "detail": detail, "fails": 0}
+
+    def in_cooldown(self, name) -> bool:
+        h = self.health.get(name)
+        return bool(h and h["state"] in ("RATE_LIMITED", "QUOTA_EXCEEDED", "UNAVAILABLE") and time.time() - h["ts"] < self.COOLDOWN_S)
+
+    def provider_state(self, name) -> dict:
+        p = self.providers.get(name)
+        if p is None or name in self.settings.disabled_providers:
+            return {"state": "DISABLED", "detail": "disabled by configuration" if p else "unknown provider"}
+        if not p.available():
+            return {"state": "NOT_CONFIGURED", "detail": "no API key or no models configured"}
+        h = self.health.get(name)
+        if h:
+            return {"state": h["state"], "detail": h["detail"]}
+        t = self.db.one("SELECT ok,ts,detail FROM provider_tests WHERE provider=? ORDER BY id DESC LIMIT 1", (name,))
+        if t and t["ok"]:
+            return {"state": "CONNECTED", "detail": "verified by a real request " + time.strftime("%Y-%m-%d %H:%M", time.localtime(t["ts"]))}
+        return {"state": "REQUIRES_AUTHENTICATION", "detail": "key saved but never verified with a real request; press Test"}
+
+    # ---- selection ----
     def candidates(self, profile: TaskProfile) -> list[ModelSpec]:
-        specs = [m for p in self.providers.values() if p.available() for m in p.models]
-        pref = {"anthropic": 0, "openai": 1, "gemini": 2, "deepseek": 3, "groq": 4, "openrouter": 5, "ollama": 6}
+        specs = [m for n, p in self.providers.items() if p.available() and n not in self.settings.disabled_providers for m in p.models]
+        pref = {"anthropic": 0, "openai": 1, "gemini": 2, "deepseek": 3, "groq": 4, "github": 5, "openrouter": 6, "xai": 7, "ollama": 8}
 
         def key(m):
             pr = self.price(m)
-            return (abs(m.tier - profile.tier) + (0.5 if m.tier < profile.tier else 0),  # prefer >= needed tier
+            return (0 if self.is_free(m) else 1, abs(m.tier - profile.tier) + (0.5 if m.tier < profile.tier else 0),  # prefer >= needed tier
                     pr[0] + pr[1] if pr else 1e9, pref.get(m.provider, 9))
         return sorted(specs, key=key)
 
@@ -237,6 +300,13 @@ class Router:
         est_in = sum(len(m["content"]) for m in messages) // 4 + len(system) // 4
         errors, blocked = [], []
         for spec in cands:
+            if self.in_cooldown(spec.provider):
+                blocked.append(f"{spec.provider}: cooling down after {self.health[spec.provider]['state']}")
+                continue
+            ok, why = self._billing_ok(spec)
+            if not ok:
+                blocked.append(f"{spec.provider}:{spec.id}: {why}")
+                continue
             ok, why = self._budget_ok(spec, est_in, max_tokens)
             if not ok:
                 blocked.append(f"{spec.provider}:{spec.id}: {why}")
@@ -245,12 +315,14 @@ class Router:
                 c = await self.providers[spec.provider].complete(spec.id, system, messages, max_tokens)
             except ProviderError as e:
                 errors.append(str(e))
+                self._health_fail(spec.provider, str(e))
                 self._record(spec, None, None, project, False, error=str(e))
                 continue
+            self._health_ok(spec.provider, f"{spec.id} answered a real request")
             self._record(spec, c, self.cost(spec, c.tokens_in, c.tokens_out), project, True)
             return c
         if blocked and not errors:
-            raise RouterError("Blocked by budget policy: " + "; ".join(blocked))
+            raise RouterError("No usable provider right now. Nothing was sent and nothing was charged. " + "; ".join(blocked))
         raise RouterError("All providers failed: " + "; ".join(errors + blocked))
 
     def _record(self, spec, c, cost, project, ok, offline=False, error=None):
@@ -267,11 +339,16 @@ class Router:
         if not p.available():
             return {"ok": False, "detail": "no API key or no models configured"}
         spec = p.models[0]
+        ok_b, why_b = self._billing_ok(spec)
+        if not ok_b:
+            return {"ok": False, "detail": f"test blocked: {spec.id} {why_b}"}
         try:
             c = await p.complete(spec.id, "Reply with the single word OK.", [{"role": "user", "content": "ping"}], 16)
+            self._health_ok(name, f"{spec.id} responded to a real test request")
             res = {"ok": True, "detail": f"{spec.id} responded ({c.tokens_in}+{c.tokens_out} tokens)"}
             self._record(spec, c, self.cost(spec, c.tokens_in, c.tokens_out), "_provider_test", True)
         except ProviderError as e:
+            self._health_fail(name, str(e))
             res = {"ok": False, "detail": str(e)}
         self.db.execute("INSERT INTO provider_tests(provider,ts,ok,detail) VALUES(?,?,?,?)",
                         (name, time.time(), int(res["ok"]), res["detail"][:300]))
@@ -285,4 +362,5 @@ class Router:
         proj = self.db.query("SELECT COALESCE(project,'-') project,COUNT(*) calls,SUM(tokens_in+tokens_out) tokens,SUM(cost_usd) cost FROM usage GROUP BY project")
         return {"by_model": by, "by_project": proj, "month_spend_usd": self.month_spend(),
                 "monthly_budget_usd": self.settings.monthly_budget_usd,
+                "billing_mode": self.settings.billing_mode, "paid_allowed": self.paid_allowed(),
                 "note": "Costs are computed only for models with a configured price (JARVIS_PRICES); others show tokens only."}

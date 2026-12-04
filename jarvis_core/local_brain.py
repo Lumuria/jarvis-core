@@ -6,6 +6,7 @@ import datetime
 import re
 import time
 
+from .scheduler import parse_when
 from .memory import CATEGORIES, MemoryRefused
 from .monitoring import system_snapshot
 
@@ -63,11 +64,11 @@ class LocalAssistant:
                 "I'm the local assistant (rule-based, not AI). I can:\n"
                 "- tell the time and date\n- calculate (\"calculate 15% of 200\")\n- remember things (\"remember that the client prefers email\") and recall them (\"what do you know about the client\")\n"
                 "- manage projects and tasks (\"add task call supplier to Sales\", \"list tasks\", \"done 3\")\n- check this PC (\"check the system\")\n- list your sandbox files (\"list files\")\n"
-                "- save reminders as notes (I cannot alert you at a set time yet)\nFor open conversation, connect an AI under Settings > AI Providers.",
+                "- set timed reminders (\"remind me in 10 minutes to stretch\", \"remind me tomorrow at 9:00 to call Sam\")\nFor open conversation, connect an AI under Settings > AI Providers.",
                 "أنا المساعد المحلي (يعتمد على قواعد، مو ذكاء اصطناعي). بقدر:\n"
                 "- أقولك الوقت والتاريخ\n- أحسب («احسب 15% من 200»)\n- أحفظ معلومات («تذكر أن العميل بفضّل الإيميل») وأرجع أجيبها («شو بتعرف عن العميل»)\n"
                 "- أدير المشاريع والمهام («أضف مهمة اتصال بالمورد»، «المهام»، «خلصت 3»)\n- أفحص جهازك («افحص النظام»)\n- أعرض ملفات مجلد العمل («اعرض الملفات»)\n"
-                "- أحفظ التذكيرات كملاحظات (ما بقدر نبهك بوقت محدد لسا)\nللمحادثة المفتوحة وصّل ذكاء اصطناعي من الإعدادات.")
+                "- أضبط تذكيرات بوقت («ذكرني بعد 10 دقائق ب...»، «ذكرني بكرة الساعة 9 ب...»)\nللمحادثة المفتوحة وصّل ذكاء اصطناعي من الإعدادات.")
 
     def _greet(self, raw, low, T):
         if re.match(r"^(hi|hello|hey|yo|good (morning|afternoon|evening)|jarvis|hello jarvis|hi jarvis|hey jarvis)\b", low) or \
@@ -129,15 +130,30 @@ class LocalAssistant:
         return T(f"Noted and stored as memory #{r['id']}.", f"تمام، حفظتها بالذاكرة رقم {r['id']}.")
 
     def _remind(self, raw, low, T):
-        m = re.match(r"^remind me (?:to |about |that )?(.+)$", raw, re.I | re.S) or re.match(r"^(?:ذكرني|ذكّرني)\s*(?:ب|أن|ان)?\s*(.+)$", raw, re.S)
+        m = re.match(r"^remind me (?:to |about |that )?(.+)$", raw, re.I | re.S) or re.match(r"^(?:ذكرني|ذكّرني)\s+(.+)$", raw, re.S)
         if not m:
             return None
+        body = m.group(1).strip()
+        sch = getattr(self, "scheduler", None)
+        if sch is not None:
+            nb = body.lower().translate(_DIGITS).translate(_HAMZA)
+            w = parse_when(nb, time.time()) if len(nb) == len(body) else parse_when(body.lower().translate(_DIGITS), time.time())
+            if w:
+                due, (a, b) = w
+                title = re.sub(r"^(?:to|about|that|ب|أن|ان)\s+", "", (body[:a] + " " + body[b:]).strip(" ,.-"), flags=re.I).strip(" ,.-") or body
+                try:
+                    r = sch.add(title, due)
+                except (ValueError, MemoryRefused) as e:
+                    return T(f"I couldn't set that reminder: {e}.", f"ما قدرت أضبط التذكير: {e}.")
+                when = time.strftime("%a %d %b %H:%M", time.localtime(due))
+                return T(f"Reminder #{r['id']} set for {when}: \"{title}\". I'll alert you in the dashboard (and a Windows notification) while JARVIS is running; if it's closed at that time you'll see it marked missed next time it starts.",
+                         f"ضبطت التذكير رقم {r['id']} على {when}: «{title}». رح أنبهك بالواجهة (وإشعار ويندوز) طالما JARVIS شغال؛ إذا كان مسكّر بذاك الوقت بتشوفه «فائت» أول ما يشتغل.")
         try:
-            r = self.memory.add("Reminder: " + m.group(1).strip(), "tasks_reminders", actor="local")
+            r = self.memory.add("Reminder: " + body, "tasks_reminders", actor="local")
         except MemoryRefused as e:
             return T(f"I didn't store that: {e}.", f"ما خزّنتها: {e}.")
-        return T(f"I saved that as a reminder note (memory #{r['id']}). Be aware I can't alert you at a specific time yet, so I won't ping you.",
-                 f"حفظتها كملاحظة تذكير (رقم {r['id']}). انتبه: ما بقدر أنبهك بوقت محدد لسا، فما رح أرسلك إشعار.")
+        return T(f"I saved that as a reminder note (memory #{r['id']}) but I couldn't find a time in it, so nothing will alert you. Say e.g. \"remind me in 10 minutes to ...\" or \"remind me tomorrow at 9:00 to ...\".",
+                 f"حفظتها كملاحظة (رقم {r['id']}) بس ما لقيت وقت فيها فما رح أنبهك. قول مثلاً «ذكرني بعد 10 دقائق ب...» أو «ذكرني بكرة الساعة 9 ب...».")
 
     def _recall(self, raw, low, T):
         m = re.match(r"^(?:what do you (?:remember|know)(?: about)?|what did i (?:tell|say)(?: you)?(?: about)?|search (?:my )?memory(?: for)?|recall|do you remember)\s*(.*)$", low) or \

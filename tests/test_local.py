@@ -54,11 +54,12 @@ def test_never_stores_secrets(make_app):
     assert "didn't store" in r["reply"] and app.memory.stats()["total"] == 0
 
 
-def test_reminder_is_honest_about_no_scheduler(make_app):
+def test_reminder_without_a_time_is_only_a_note(make_app):
     app, c = make_app()
-    r = say(c, "remind me to call the bank tomorrow")["reply"]
-    assert "can't alert you" in r and app.memory.search("bank")[0]["category"] == "tasks_reminders"
-    assert "ما بقدر أنبهك" in say(c, "ذكرني بدفع الفاتورة")["reply"]
+    r = say(c, "remind me to call the bank")["reply"]
+    assert "nothing will alert you" in r and app.memory.search("bank")[0]["category"] == "tasks_reminders"
+    assert app.scheduler.list() == []          # no fake scheduled reminder
+    assert "ما رح أنبهك" in say(c, "ذكرني بدفع الفاتورة")["reply"]
 
 
 def test_tasks_and_projects_flow(make_app):

@@ -88,6 +88,9 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:13px;color:#b4
 .bmeta{color:var(--muted);font-size:12px;margin-top:4px}
 .composer{display:flex;gap:8px;align-items:flex-end}
 .composer textarea{min-height:44px;max-height:140px;resize:none}
+.toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:10px;z-index:20;max-width:360px}
+.toast{background:#13203a;border:1px solid var(--cyan);border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px #0008}
+.toast.missed{border-color:var(--warn)}
 .slider{display:grid;grid-template-columns:140px 1fr 50px;gap:10px;align-items:center;margin:6px 0}
 .chk input{margin:0}
 @media(max-width:700px){main{padding:10px}.bubble{max-width:96%}header{gap:8px}.slider{grid-template-columns:100px 1fr 40px}}

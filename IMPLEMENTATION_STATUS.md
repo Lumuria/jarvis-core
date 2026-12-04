@@ -1,0 +1,42 @@
+# J.A.R.V.I.S. Implementation Status
+
+Last updated: 2026-12-04. Statuses are exact; nothing is listed as working unless a test or live check proves it.
+"Simulated HTTP" = tests use a fake network to check JARVIS's own logic. That does NOT prove a real provider works.
+
+## Slice 1 - Billing guard, provider states, new providers  (DONE)
+| Item | Status | Evidence |
+|---|---|---|
+| Defaults: hybrid / free_only / allow_paid=false / budget 0 | Done | `test_defaults_are_free_only` |
+| Paid/unverified provider gets **zero** network calls (chat and Test button) | Done | `test_paid_provider_makes_zero_network_calls`, `test_test_button_is_also_blocked` |
+| Frontend cannot bypass (extra request fields, settings endpoints, no endpoint can enable paid) | Done | `test_frontend_cannot_bypass_via_request_fields`, `test_no_endpoint_can_enable_paid` |
+| Paid needs BOTH `JARVIS_ALLOW_PAID=true` and `JARVIS_BILLING_MODE=paid_allowed` (env only) | Done | `test_paid_requires_both_flags` |
+| "Free for my account" declaration (user's own claim; persisted; revocable) | Done | `test_free_declaration_*` |
+| Never silently switches to paid when free ones are down | Done | `test_all_blocked_never_silently_uses_paid` |
+| Provider states: NOT_CONFIGURED, REQUIRES_AUTHENTICATION, CONNECTED, INVALID_KEY, RATE_LIMITED, QUOTA_EXCEEDED, UNAVAILABLE, DISABLED | Done (simulated HTTP) | `test_state_*`, `test_error_states`, `test_disabled_state` |
+| CONNECTED only after a successful real request | Done | `test_state_requires_authentication_until_real_test` |
+| Rate-limit cooldown (no hammering) | Done | `test_rate_limit_cooldown_stops_hammering` |
+| GitHub Models adapter (`models.github.ai/inference/chat/completions`, PAT with models:read) | Code done; endpoint from official docs; **never called for real** | `test_new_providers_registered_with_official_endpoints` |
+| xAI adapter (`api.x.ai/v1/chat/completions`) | Code done; endpoint from official docs; **never called for real** | same |
+| Real authenticated calls to ANY provider | **NOT VERIFIED** - no API key available to the developer. Needs the user's own key. | - |
+
+## Slice 2 - Reminder scheduler  (DONE, with limits)
+| Item | Status | Evidence |
+|---|---|---|
+| Persistent reminders (SQLite), background thread | Done | `test_background_thread_really_fires` (real clock/thread) |
+| Survives restart (future one still fires) | Done | `test_survives_restart_future_reminder_still_fires` |
+| Missed reminders flagged, delivered exactly once after restart | Done | `test_restart_after_due_time_reports_missed_exactly_once` |
+| Duplicate prevention (DB unique constraint) | Done | `test_duplicate_occurrence_is_blocked_by_database` |
+| Daily/weekly/monthly/every-N recurrence, time-zone/DST aware | Done | `test_daily_weekly_monthly_recurrence`, `test_recurrence_respects_timezone_dst` |
+| Edit, delete, snooze, complete | Done | `test_snooze_edit_done_delete` |
+| Natural language EN/AR ("remind me in 10 minutes...", "ذكرني بعد 5 دقائق...") | Done | `test_parse_*`, `test_chat_sets_real_reminder` |
+| Dashboard Reminders tab + toast (snooze/done/dismiss) + browser notification | Done, browser-tested (Chrome, headless) | manual Playwright run |
+| Start-with-Windows (HKCU Run key, `--background`) | Logic tested with fake registry; **real-registry test runs only on Windows CI** | `test_startup_manager_logic_*`, `test_real_windows_registry_roundtrip` |
+| Windows toast notification (PowerShell) | Written, **never run on Windows** - best effort; in-app notification is the guaranteed channel | - |
+| Alerts when JARVIS is closed | **Not possible by design.** Missed ones appear on next start. | - |
+
+## Not started (preserved for later slices)
+Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC/credential-manager storage (keys are currently in a 0600 file in the data folder, NOT Windows Credential Manager), automatic DB backups/update verification, provider discovery/onboarding flows.
+
+## Known issues
+- API keys are stored in `data/provider_settings.json` (file permissions only), not encrypted.
+- Rate limits/free quotas of providers are not tracked per provider (only reactive cooldown).

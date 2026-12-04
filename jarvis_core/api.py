@@ -19,6 +19,8 @@ from .local_brain import LocalAssistant
 from .db import Database
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
+from .scheduler import Scheduler, WindowsToast, get_tz, parse_when
+from .startup import StartupManager
 from .router import COMPAT, AnthropicProvider, GeminiProvider, ModelSpec, OpenAICompatProvider, OpenAIProvider, Router
 from .tools import ToolExecutor
 
@@ -72,6 +74,15 @@ class HaltIn(BaseModel):
 class ProviderIn(BaseModel):
     api_key: str | None = Field(None, max_length=500)
     models: str | None = Field(None, max_length=500)
+    free: bool | None = None
+
+
+class ReminderIn(BaseModel):
+    title: str | None = Field(None, max_length=500)
+    due: str | None = Field(None, max_length=40)          # ISO local time, e.g. 2026-12-05T09:00 (in `tz`)
+    in_minutes: float | None = Field(None, gt=0, le=525600)
+    recurrence: str | None = Field(None, max_length=20)
+    tz: str | None = Field(None, max_length=40)
 
 
 class ProjectIn(BaseModel):
@@ -111,7 +122,10 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.memory = MemoryStore(app.db, app.audit)
     app.router_ = Router(providers if providers is not None else build_providers(s), app.db, s, app.audit)
     app.executor = ToolExecutor(s, app.db, app.audit, app.memory)
+    app.scheduler = Scheduler(app.db, app.audit, WindowsToast())
+    app.startup = StartupManager()
     app.local = LocalAssistant(app.db, app.memory, app.executor, app.audit, s)
+    app.local.scheduler = app.scheduler
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     limiter = Limiter()
     app.audit.log("system", "system.start", {"providers": [n for n, p in app.router_.providers.items() if p.available()]})
@@ -241,7 +255,8 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         key = getattr(s, f"{n}_key"); models = getattr(s, f"{n}_models")
         return {"name": n, "has_key": bool(key), "key_hint": ("..." + key[-4:]) if len(key) >= 12 else ("set" if key else ""),
                 "source": s.key_source.get(n), "models": ",".join(f"{m}:{t}" for m, t in models), "needs_models": not models,
-                "key_required": getattr(app.router_.providers.get(n), "key_required", True)}
+                "key_required": getattr(app.router_.providers.get(n), "key_required", True),
+                "free_declared": n in s.free_providers or n == "ollama", **{"state": app.router_.provider_state(n)["state"], "state_detail": app.router_.provider_state(n)["detail"]}}
 
     def _apply_live(n):
         p = app.router_.providers.get(n)
@@ -265,9 +280,9 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             models = parse_models(b.models, strict=True) if b.models and b.models.strip() else None
         except ValueError as e:
             raise HTTPException(422, str(e))
-        if key is None and models is None:
+        if key is None and models is None and b.free is None:
             raise HTTPException(422, "nothing to save")
-        s.save_provider(name, key, models)
+        s.save_provider(name, key, models, b.free)
         _apply_live(name)
         app.audit.log("user", "provider.configure", {"provider": name, "key_changed": key is not None, "models_changed": models is not None})
         return _provider_view(name)
@@ -282,6 +297,84 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         _apply_live(name)
         app.audit.log("user", "provider.key_removed", {"provider": name})
         return _provider_view(name)
+
+    # ---- reminders / notifications
+    def _due(b: ReminderIn, fallback=None):
+        if b.in_minutes is not None:
+            return app.scheduler.clock() + b.in_minutes * 60
+        if b.due:
+            from datetime import datetime
+            try:
+                return datetime.fromisoformat(b.due).replace(tzinfo=get_tz(b.tz)).timestamp() if datetime.fromisoformat(b.due).tzinfo is None else datetime.fromisoformat(b.due).timestamp()
+            except ValueError as e:
+                raise HTTPException(422, f"bad time: {e}")
+        return fallback
+
+    @app.get("/api/reminders", dependencies=A)
+    def rem_list(all: bool = False):
+        return app.scheduler.list(include_closed=all)
+
+    @app.post("/api/reminders", dependencies=A)
+    def rem_add(b: ReminderIn):
+        due = _due(b)
+        if due is None or not b.title:
+            raise HTTPException(422, "title and a time (due or in_minutes) are required")
+        try:
+            return app.scheduler.add(b.title, due, b.recurrence or "none", b.tz)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.patch("/api/reminders/{rid}", dependencies=A)
+    def rem_edit(rid: int, b: ReminderIn):
+        try:
+            r = app.scheduler.update(rid, b.title, _due(b), b.recurrence, b.tz)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if not r:
+            raise HTTPException(404, "no such reminder")
+        return r
+
+    @app.delete("/api/reminders/{rid}", dependencies=A)
+    def rem_del(rid: int):
+        if not app.scheduler.delete(rid):
+            raise HTTPException(404, "no such reminder")
+        return {"deleted": rid}
+
+    @app.post("/api/reminders/{rid}/snooze", dependencies=A)
+    def rem_snooze(rid: int, minutes: float = 10):
+        r = app.scheduler.snooze(rid, minutes)
+        if not r:
+            raise HTTPException(404, "no such reminder")
+        return r
+
+    @app.post("/api/reminders/{rid}/done", dependencies=A)
+    def rem_done(rid: int):
+        r = app.scheduler.done(rid)
+        if not r:
+            raise HTTPException(404, "no such reminder")
+        return r
+
+    @app.get("/api/notifications", dependencies=A)
+    def notif_list(all: bool = False):
+        return app.scheduler.notifications(unacked_only=not all)
+
+    @app.post("/api/notifications/{nid}/ack", dependencies=A)
+    def notif_ack(nid: int):
+        if not app.scheduler.ack(nid):
+            raise HTTPException(404, "no such notification")
+        return {"acked": nid}
+
+    @app.get("/api/system/startup", dependencies=A)
+    def startup_status():
+        return app.startup.status()
+
+    @app.post("/api/system/startup", dependencies=A)
+    def startup_set(enable: bool):
+        if not app.startup.supported():
+            raise HTTPException(409, "Start-with-Windows only works on Windows")
+        r = app.startup.enable() if enable else app.startup.disable()
+        app.audit.log("user", "system.startup", {"enabled": enable})
+        return r
 
     # ---- projects
     @app.get("/api/projects", dependencies=A)

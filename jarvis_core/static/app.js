@@ -134,12 +134,12 @@ const stopListening = () => { try { if (currentRec) currentRec.stop(); } catch (
 const MIC_ERR = { "not-allowed": "Microphone is blocked. Click the lock icon in the address bar and allow the microphone.", "service-not-allowed": "Microphone is blocked. Allow it in the browser settings.", network: "Speech recognition needs an internet connection (the browser sends audio to its speech service).", "audio-capture": "No microphone was found.", unsupported: "Speech recognition is not supported in this browser. Use Chrome or Edge.", "start-failed": "Could not start the microphone." };
 
 // ---------------------------------------------------------------- App shell
-const NAV = { Talk: talk, Memory: memory, Projects: projects, Approvals: tools };
+const NAV = { Talk: talk, Reminders: reminders, Memory: memory, Projects: projects, Approvals: tools };
 const SUB = {
   System: [["Overview", cc], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
   Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
 };
-const TABS = ["Talk", "Memory", "Projects", "Approvals", "System", "Settings"];
+const TABS = ["Talk", "Reminders", "Memory", "Projects", "Approvals", "System", "Settings"];
 let tab = "Talk", conv = null, timer = null, leave = null;
 const sub = { System: "Overview", Settings: "AI providers" };
 function go(t, s) { tab = t; if (s) sub[t] = s; boot(); }
@@ -155,8 +155,32 @@ function boot() {
   $("#view").className = tab === "Talk" ? "talkview" : "";
   const fn = SUB[tab] ? SUB[tab].find(([l]) => l === sub[tab])[1] : NAV[tab];
   fn().catch((e) => $("#view").replaceChildren(h("div", { class: "panel err" }, e.message)));
-  refreshHeader();
+  refreshHeader(); startNotifications();
 }
+// ---------------------------------------------------------------- Reminder notifications (polled from the backend scheduler)
+let notifTimer = null; const shownNotes = new Set();
+function startNotifications() {
+  if (notifTimer) return;
+  const poll = async () => {
+    try {
+      for (const n of await api("/notifications")) {
+        if (shownNotes.has(n.id)) continue; shownNotes.add(n.id);
+        const missed = n.kind === "reminder_missed", box = $("#toasts");
+        const close = async () => { try { await api(`/notifications/${n.id}/ack`, { method: "POST" }); } catch (_) {} t.remove(); if (tab === "Reminders") boot(); };
+        const t = h("div", { class: "toast" + (missed ? " missed" : ""), role: "alert" }, h("b", {}, (missed ? "Missed reminder: " : "Reminder: ") + n.title), h("div", { class: "muted" }, n.body),
+          h("div", { class: "row" },
+            n.reminder_id ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${n.reminder_id}/snooze?minutes=10`, { method: "POST" }); close(); } }, "Snooze 10 min") : null,
+            n.reminder_id ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${n.reminder_id}/done`, { method: "POST" }); close(); } }, "Done") : null,
+            h("button", { class: "sm ghost", onclick: close }, "Dismiss")));
+        box.append(t); beep("approval");
+        if (PREF.get("speak", true)) speak((missed ? "Missed reminder. " : "Reminder. ") + n.title);
+        try { if (window.Notification && Notification.permission === "granted") new Notification("J.A.R.V.I.S. reminder", { body: n.title }); } catch (_) {}
+      }
+    } catch (_) {}
+  };
+  poll(); notifTimer = setInterval(poll, 8000);
+}
+
 async function refreshHeader() {
   try {
     const s = await api("/status");
@@ -328,6 +352,8 @@ async function providersTab() {
     openai: "ChatGPT models. Key from platform.openai.com (paid, billed by use; a ChatGPT subscription does not include API access). Type the model names you want, e.g. model-name:2.",
     gemini: "Google Gemini. Key from aistudio.google.com (has a free tier; limits vary). Type model names as AI Studio shows them, e.g. model-name:2.",
     deepseek: "DeepSeek (paid, low price). Key from platform.deepseek.com. Docs currently list deepseek-flash and deepseek-v4-pro, so try deepseek-flash:1,deepseek-v4-pro:3.",
+    github: "GitHub Models (free tier with rate limits). Create a fine-grained token with the 'Models: read' permission at github.com/settings/personal-access-tokens. Model ids look like openai/gpt-4.1 - see the GitHub Models catalog for current ids. Prompts go to GitHub/model vendors.",
+    xai: "xAI Grok. Key from console.x.ai (billing is not assumed free; leave 'free' unticked unless you verified your account has free credits). Use model names from docs.x.ai.",
     openrouter: "FREE models through one key: openrouter.ai/settings/keys. Use openrouter/free:1 (a router that picks a free model). Free tier is rate limited (about 50 requests/day without credits).",
     groq: "FREE tier, very fast. Key from console.groq.com/keys. Try llama-3.1-8b-instant:1,llama-3.3-70b-versatile:2 (check console.groq.com for current names).",
     ollama: "FREE and private: runs on this PC with no key. Install Ollama (ollama.com), run: ollama pull llama3.2 , keep Ollama running, then enter llama3.2:1 (use the exact name from: ollama list).",
@@ -337,13 +363,15 @@ async function providersTab() {
     const models = h("input", { placeholder: "models, e.g. model-id:1,model-id:3", value: p.models });
     const out = h("p", { class: "muted" });
     const st = h("span", {});
-    const setStatus = (v) => st.replaceChildren(v.key_required === false
+    const STATE = { CONNECTED: "operational", REQUIRES_AUTHENTICATION: "configured_untested", NOT_CONFIGURED: "missing_credentials", INVALID_KEY: "not_implemented", RATE_LIMITED: "partial", QUOTA_EXCEEDED: "partial", UNAVAILABLE: "not_implemented", DISABLED: "not_implemented" };
+    const setStatus = (v) => v.state ? st.replaceChildren(badge(STATE[v.state] || "partial", v.state.replace(/_/g, " ")), h("span", { class: "muted" }, "  " + (v.state_detail || ""))) : st.replaceChildren(v.key_required === false
       ? badge(v.needs_models ? "missing_credentials" : "configured_untested", v.needs_models ? "models needed" : "models set (local)")
       : badge(v.has_key && !v.needs_models ? "configured_untested" : "missing_credentials", v.has_key ? (v.needs_models ? "key saved, models needed" : "key saved (" + (v.source || "") + ")") : "no key"));
     setStatus(p);
     return h("div", { class: "panel" }, h("h3", {}, p.name), h("p", { class: "muted" }, help[p.name]),
       h("p", {}, "Status: ", st, h("span", {}, ""), h("span", { class: "hidden" }, badge(p.has_key && !p.needs_models ? "configured_untested" : "missing_credentials", p.has_key ? "x" : "x"))),
-      key, h("div", { style: "height:8px" }), models, h("div", { class: "row", style: "margin-top:10px" },
+      key, h("div", { style: "height:8px" }), models,
+      p.name === "ollama" ? null : h("label", { class: "pill chk", style: "margin-top:8px" }, h("input", { type: "checkbox", checked: p.free_declared ? true : false, onchange: async (e) => { await api("/settings/providers/" + p.name, { method: "POST", body: { free: e.target.checked } }); out.textContent = e.target.checked ? "Marked free: JARVIS may use this provider while billing mode is free-only. Only tick this if you verified it on the provider's site." : "Unmarked: JARVIS will not use it while billing is free-only."; } }), "Free for my account (I verified this)"), h("div", { class: "row", style: "margin-top:10px" },
         h("button", { onclick: async () => {
           out.className = "muted"; out.textContent = "Saving...";
           try {
@@ -356,8 +384,42 @@ async function providersTab() {
         p.has_key && p.source === "saved" ? h("button", { class: "danger", onclick: async () => { if (confirm("Remove the saved key?")) { await api("/settings/providers/" + p.name, { method: "DELETE" }); boot(); } } }, "Remove key") : null), out);
   });
   $("#view").replaceChildren(h("div", { class: "grid" },
-    h("div", { class: "panel" }, h("h3", {}, "AI providers"), h("p", {}, "Add at least one provider to turn chat from offline mode into real AI answers. Free options: OpenRouter, Groq, Gemini, or Ollama on this PC. Free tiers may log prompts, so keep private data out of them. I cannot create accounts or keys for you. Keys are saved only in the ", h("code", {}, "data"), " folder on this computer (not in memory, not in the audit log, never shown again) and apply immediately - no restart.")),
+    h("div", { class: "panel" }, h("h3", {}, "AI providers"), h("p", {}, "Add at least one provider to turn chat from offline mode into real AI answers. Billing is locked to free-only: a provider is used only if it is free by nature (Ollama, OpenRouter free models) or you tick the Free box after verifying it. Free options: OpenRouter, Groq, GitHub Models, Gemini, or Ollama on this PC. Free tiers may log prompts, so keep private data out of them. I cannot create accounts or keys for you. Keys are saved only in the ", h("code", {}, "data"), " folder on this computer (not in memory, not in the audit log, never shown again) and apply immediately - no restart.")),
     h("div", { class: "grid g2" }, ...cards)));
+}
+
+// ---------------------------------------------------------------- Reminders
+async function reminders() {
+  const list = await api("/reminders?all=true");
+  const title = h("input", { placeholder: "Remind me to...", dir: "auto", "aria-label": "Reminder text" });
+  const when = h("input", { type: "datetime-local", "aria-label": "Date and time" });
+  const rec = h("select", { "aria-label": "Repeat" }, ...["none", "daily", "weekly", "monthly"].map((r) => h("option", { value: r }, r === "none" ? "Does not repeat" : "Repeats " + r)));
+  const msg = h("p", { class: "muted" });
+  const add = async (body) => { try { await api("/reminders", { method: "POST", body }); boot(); } catch (e) { msg.className = "err"; msg.textContent = e.message; } };
+  const fmt = (ts) => new Date(ts * 1000).toLocaleString();
+  const rows = list.map((r) => h("tr", {}, h("td", { class: "wrap", dir: "auto" }, r.title), h("td", {}, fmt(r.due_ts)), h("td", {}, r.recurrence === "none" ? "once" : r.recurrence),
+    h("td", {}, badge(r.status === "pending" ? "operational" : r.status === "fired" ? "partial" : "not_implemented", r.status)),
+    h("td", { class: "row" },
+      r.status !== "done" ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${r.id}/snooze?minutes=10`, { method: "POST" }); boot(); } }, "Snooze 10m") : null,
+      r.status !== "done" ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${r.id}/done`, { method: "POST" }); boot(); } }, "Done") : null,
+      h("button", { class: "sm ghost", onclick: async () => { const t = prompt("New text", r.title); if (t && t.trim()) { await api(`/reminders/${r.id}`, { method: "PATCH", body: { title: t.trim() } }); boot(); } } }, "Edit"),
+      h("button", { class: "sm danger", onclick: async () => { if (confirm("Delete this reminder?")) { await api(`/reminders/${r.id}`, { method: "DELETE" }); boot(); } } }, "Delete"))));
+  const su = await api("/system/startup"), perm = window.Notification ? Notification.permission : "unsupported";
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel" }, h("h3", {}, "New reminder"),
+      h("div", { class: "row" }, h("div", { class: "grow" }, title), when, rec),
+      h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { onclick: () => title.value.trim() && when.value ? add({ title: title.value.trim(), due: when.value, recurrence: rec.value }) : (msg.className = "err", msg.textContent = "Enter the text and pick a date and time.") }, "Set reminder"),
+        ...[["in 10 min", 10], ["in 1 hour", 60], ["tomorrow", 1440]].map(([l, m]) => h("button", { class: "ghost", onclick: () => title.value.trim() ? add({ title: title.value.trim(), in_minutes: m, recurrence: "none" }) : (msg.className = "err", msg.textContent = "Type the reminder text first.") }, l))),
+      msg, h("p", { class: "muted" }, "You can also say it in Talk: \"remind me in 10 minutes to stretch\" / \"ذكرني بعد 10 دقائق ب...\".")),
+    h("div", { class: "panel" }, h("h3", {}, "Your reminders"), rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["What", "When", "Repeat", "Status", ""].map((x) => h("th", {}, x)))), h("tbody", {}, ...rows)) : h("p", { class: "muted" }, "No reminders yet.")),
+    h("div", { class: "panel tip" }, h("h3", {}, "Make sure it can alert you"),
+      h("p", {}, "Reminders only alert while JARVIS is running. If it was closed when one came due, you will see it marked MISSED the next time it starts."),
+      h("div", { class: "row" },
+        su.supported ? h("button", { onclick: async () => { await api("/system/startup?enable=" + !su.enabled, { method: "POST" }); boot(); } }, su.enabled ? "Stop starting with Windows" : "Start JARVIS with Windows") : h("span", { class: "muted" }, "Start-with-Windows is available in the Windows app only."),
+        su.supported ? badge(su.enabled ? "operational" : "partial", su.enabled ? "starts at login" : "not registered") : null,
+        perm !== "granted" && perm !== "unsupported" ? h("button", { class: "ghost", onclick: async () => { await Notification.requestPermission(); boot(); } }, "Allow browser notifications") : null,
+        h("span", { class: "muted" }, "Browser notifications: " + perm)))));
 }
 
 // ---------------------------------------------------------------- Memory

@@ -531,7 +531,7 @@ def test_new_providers_listed_and_keys_hidden(make_app, settings):
     from jarvis_core.api import build_providers
     app, c = make_app(build_providers(settings))
     names = [p["name"] for p in c.get("/api/settings/providers").json()]
-    assert names == ["anthropic", "openai", "gemini", "deepseek", "openrouter", "groq", "ollama"]
+    assert names == ["anthropic", "openai", "gemini", "deepseek", "openrouter", "groq", "github", "xai", "ollama"]
     secret = "gsk_" + "A1b2C3d4" * 5
     r = c.post("/api/settings/providers/groq", json={"api_key": secret, "models": "llama-3.1-8b-instant:1"})
     assert r.status_code == 200 and secret not in r.text and secret not in c.get("/api/status").text

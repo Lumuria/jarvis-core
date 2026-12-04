@@ -30,6 +30,8 @@ class Scripted(Provider):
 def settings(tmp_path):
     s = Settings(data_dir=tmp_path / "data", sandbox_roots=[tmp_path / "ws"], token="t" * 40)
     s.data_dir.mkdir(); s.sandbox_roots[0].mkdir()
+    # test providers stand in for providers the user has declared free; billing-guard tests clear this set
+    s.free_providers = {"scripted", "cheap", "strong", "anthropic", "openai", "gemini", "a", "b", "primary", "backup"}
     return s
 
 

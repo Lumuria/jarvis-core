@@ -27,7 +27,7 @@ def _models(env: str) -> list[tuple[str, int]]:
     return parse_models(os.environ.get(env, ""))
 
 
-PROVIDERS = ("anthropic", "openai", "gemini", "deepseek", "openrouter", "groq", "ollama")
+PROVIDERS = ("anthropic", "openai", "gemini", "deepseek", "openrouter", "groq", "github", "xai", "ollama")
 
 
 @dataclass
@@ -38,6 +38,11 @@ class Settings:
     port: int = 8765
     token: str = ""
     monthly_budget_usd: float = 0.0          # 0 = no cap configured
+    mode: str = "hybrid"
+    billing_mode: str = "free_only"          # free_only | paid_allowed
+    allow_paid: bool = False                 # paid models run only when this is explicitly true
+    free_models: set = field(default_factory=set)   # "provider:model" ids YOU declare free (verify on the provider's site)
+    disabled_providers: set = field(default_factory=set)
     allow_unpriced: bool = False             # allow models with unknown price while a budget is set
     prices: dict = field(default_factory=dict)   # "provider:model" -> [usd_per_mtok_in, usd_per_mtok_out]
     anthropic_key: str = ""
@@ -52,6 +57,11 @@ class Settings:
     openrouter_models: list = field(default_factory=list)
     groq_key: str = ""
     groq_models: list = field(default_factory=list)
+    github_key: str = ""
+    github_models: list = field(default_factory=list)
+    xai_key: str = ""
+    xai_models: list = field(default_factory=list)
+    free_providers: set = field(default_factory=set)   # providers YOU declared free for your account (verify on their site)
     ollama_key: str = ""   # Ollama needs no key; field kept for uniformity
     ollama_models: list = field(default_factory=list)
     anthropic_base: str = "https://api.anthropic.com"
@@ -78,6 +88,12 @@ class Settings:
         s.host = os.environ.get("JARVIS_HOST", s.host)
         s.port = int(os.environ.get("JARVIS_PORT", s.port))
         s.monthly_budget_usd = float(os.environ.get("JARVIS_MONTHLY_BUDGET_USD", 0))
+        s.mode = os.environ.get("JARVIS_MODE", s.mode)
+        s.billing_mode = os.environ.get("JARVIS_BILLING_MODE", s.billing_mode)
+        s.allow_paid = os.environ.get("JARVIS_ALLOW_PAID", "false").lower() in ("1", "true", "yes")
+        s.free_models = {x.strip() for x in os.environ.get("JARVIS_FREE_MODELS", "").split(",") if x.strip()}
+        s.free_providers = {x.strip() for x in os.environ.get("JARVIS_FREE_PROVIDERS", "").split(",") if x.strip()}
+        s.disabled_providers = {x.strip() for x in os.environ.get("JARVIS_DISABLED_PROVIDERS", "").split(",") if x.strip()}
         s.allow_unpriced = os.environ.get("JARVIS_ALLOW_UNPRICED", "") == "1"
         s.prices = json.loads(os.environ.get("JARVIS_PRICES", "{}"))
         for n in PROVIDERS:
@@ -114,10 +130,12 @@ class Settings:
             if n in PROVIDERS:
                 if v.get("key") and not getattr(self, f"{n}_key"):
                     setattr(self, f"{n}_key", v["key"]); self.key_source[n] = "saved"
+                if v.get("free"):
+                    self.free_providers.add(n)
                 if v.get("models"):
                     setattr(self, f"{n}_models", [tuple(m) for m in v["models"]])
 
-    def save_provider(self, name: str, key: str | None, models: list | None):
+    def save_provider(self, name: str, key: str | None, models: list | None, free: bool | None = None):
         d = self._read_saved(); cur = d.get(name, {})
         if key is not None:
             cur["key"] = key
@@ -125,6 +143,9 @@ class Settings:
         if models is not None:
             cur["models"] = [list(m) for m in models]
             setattr(self, f"{name}_models", [tuple(m) for m in models])
+        if free is not None:
+            cur["free"] = bool(free)
+            (self.free_providers.add if free else self.free_providers.discard)(name)
         d[name] = cur
         self._write_saved(d)
 

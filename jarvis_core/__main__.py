@@ -19,9 +19,12 @@ def main():
     print(" (paste the token into the login page; keep it private)")
     print(" Press Ctrl+C or close this window to stop.")
     print("=" * 60, flush=True)
-    if getattr(sys, "frozen", False) or os.environ.get("JARVIS_OPEN_BROWSER") == "1":
+    background = "--background" in sys.argv   # used by the Windows start-up entry: no browser pop-up at login
+    if not background and (getattr(sys, "frozen", False) or os.environ.get("JARVIS_OPEN_BROWSER") == "1"):
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    uvicorn.run(create_app(s), host=s.host, port=s.port, log_level="warning")
+    app = create_app(s)
+    app.scheduler.start()
+    uvicorn.run(app, host=s.host, port=s.port, log_level="warning")
 
 
 if __name__ == "__main__":
