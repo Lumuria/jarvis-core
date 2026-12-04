@@ -91,6 +91,8 @@ def parse_toast_output(rc: int, out: str, err: str) -> tuple[bool, str]:
         return False, ("PowerShell/toast API failed: " + (err or out or "no output").strip())[:200]
     kv = dict(p.split("=", 1) for p in out.strip().replace("\r", "").split(";") if "=" in p)
     setting = kv.get("setting", "unknown")
+    if setting == "unknown":
+        return False, "toast was handed to Windows but Windows would not report its notification state (no interactive desktop session?); cannot confirm it was displayed"
     if setting != "Enabled":
         return False, f"toast handed to Windows but notifications are '{setting}' for JARVIS (check Windows Settings > System > Notifications, Focus Assist / Do Not Disturb)"
     return True, f"toast accepted by Windows (setting=Enabled, items in Action Center history={kv.get('history', 'n/a')})"
@@ -110,7 +112,7 @@ class WindowsToast:
           "$step='text';$n=$x.GetElementsByTagName('text');"
           "[void]$n.Item(0).AppendChild($x.CreateTextNode($env:JV_TITLE));[void]$n.Item(1).AppendChild($x.CreateTextNode($env:JV_BODY));"
           "$step='notifier';$no=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:JV_AUMID);"
-          "if($no -eq $null){throw 'CreateToastNotifier returned null'};$set=$no.Setting.ToString();"
+          "if($no -eq $null){throw 'CreateToastNotifier returned null'};$set='unknown';if($no.Setting -ne $null){$set=$no.Setting.ToString()};"
           "$step='show';$no.Show([Windows.UI.Notifications.ToastNotification]::new($x));"
           "$h='n/a';try{$h=[Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($env:JV_AUMID).Count}catch{};"
           "Write-Output ('setting='+$set+';history='+$h)"

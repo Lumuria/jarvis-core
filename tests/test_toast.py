@@ -19,6 +19,11 @@ def test_disabled_notifications_are_reported_not_hidden(setting):
     assert ok is False and setting in d and "Focus Assist" in d
 
 
+def test_unknown_state_is_not_claimed_as_displayed():
+    ok, d = parse_toast_output(0, "setting=unknown;history=n/a", "")
+    assert ok is False and "cannot confirm" in d
+
+
 def test_powershell_failure_is_reported():
     ok, d = parse_toast_output(1, "", "Show : Exception calling Show")
     assert ok is False and "failed" in d
