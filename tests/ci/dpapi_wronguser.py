@@ -40,11 +40,17 @@ def main():
     control = (ROOT / "result_same.txt").read_text() if (ROOT / "result_same.txt").exists() else "NO_RESULT"
     print("control (same user):", control)
 
-    sh(["net", "user", USER, PW, "/add"])
-    sh(["net", "localgroup", "Administrators", USER, "/add"])      # lets the task start; it is still a DIFFERENT user with its own DPAPI keys
+    sh(["net", "user", USER, "/delete"])
+    r = sh(["powershell", "-NoProfile", "-Command",
+            "New-LocalUser -Name '%s' -Password (ConvertTo-SecureString '%s' -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires | Out-String" % (USER, PW)])
+    print("create user rc", r.returncode, (r.stdout + r.stderr).strip()[:300])
+    r = sh(["net", "user", USER]); print("user exists check rc", r.returncode, r.stdout.splitlines()[0] if r.stdout else r.stderr[:100])
+    r = sh(["net", "localgroup", "Administrators", USER, "/add"])   # lets the task start; it is still a DIFFERENT user with its own DPAPI keys
+    print("add to admins rc", r.returncode, (r.stdout + r.stderr).strip()[:150])
+    qualified = os.environ.get("COMPUTERNAME", ".") + "\\" + USER
     try:
         tr = '"%s" "%s" other' % (sys.executable, CODE / "try_decrypt.py")
-        r = sh(["schtasks", "/Create", "/TN", "jvdpapi", "/TR", tr, "/SC", "ONCE", "/ST", "00:00", "/RU", USER, "/RP", PW, "/RL", "HIGHEST", "/F"])
+        r = sh(["schtasks", "/Create", "/TN", "jvdpapi", "/TR", tr, "/SC", "ONCE", "/ST", "23:59", "/RU", qualified, "/RP", PW, "/RL", "HIGHEST", "/F"])
         print("schtasks create rc", r.returncode, (r.stdout + r.stderr)[:200])
         r = sh(["schtasks", "/Run", "/TN", "jvdpapi"])
         print("schtasks run rc", r.returncode, (r.stdout + r.stderr)[:200])
