@@ -24,6 +24,9 @@ Order: encrypt+verify every key -> only then remove the plaintext copy. Each ste
 - **Real DPAPI** (round trip, no plaintext on disk, tampering, per-application entropy, migration, restart): tests marked `windows_only`, run on GitHub `windows-latest`.
 - **Cross-user** (another Windows account cannot decrypt): separate CI step `tests/ci/dpapi_wronguser.py`; its outcome is recorded in IMPLEMENTATION_STATUS.md exactly as PASS / INCONCLUSIVE / FAIL.
 
+## Evidence recorded
+GitHub Actions run 47418228119 (windows-latest, commit 49e2b93): real-DPAPI tests passed (162 passed in total) and the cross-user step reported PASS with a real second local Windows account.
+
 ## Known gaps
 - Admin token is not DPAPI-protected. No RBAC. No encryption of the SQLite database or backups themselves (they contain your notes/tasks/memory but no keys).
 - Keys exist in process memory while JARVIS runs.

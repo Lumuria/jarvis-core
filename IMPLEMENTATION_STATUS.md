@@ -48,9 +48,28 @@ Last updated: 2026-12-04 (slices 1-3). Statuses are exact; nothing is listed as 
 | Backup stored only on the same disk | **Limit** - user must copy elsewhere | - |
 | Config *restore* (providers/free flags) from a backup | **Not implemented** (config is saved in manifest only) | - |
 
+## Slice 4 - Encrypted credential storage (Windows DPAPI)  (DONE, with limits)
+Evidence: GitHub Actions run 47418228119 on `windows-latest`, commit 49e2b93: 162 tests passed, 2 skipped (the skips are the "not Windows" tests); cross-user step PASS.
+| Item | Status | Evidence |
+|---|---|---|
+| Keys encrypted with real Windows DPAPI (current user + app entropy) in `data/secrets.dat` | **Verified on real Windows CI** | `test_dpapi_roundtrip_*`, `test_dpapi_full_api_flow_no_leaks` |
+| No plaintext (UTF-8 or UTF-16) key bytes on disk; ciphertext randomised per encryption | **Verified on Windows CI** | `test_dpapi_roundtrip_ciphertext_differs_and_no_plaintext_on_disk`, `test_dpapi_blob_is_randomised_per_encryption` |
+| Another Windows user cannot decrypt | **Verified on Windows CI** with a real second local account (control: same user OK; other user `DECRYPT_FAILED`) | `tests/ci/dpapi_wronguser.py` (first attempts were INCONCLUSIVE because the second user could not be created; fixed) |
+| Tampered / non-base64 blob -> "unreadable", never crashes | Verified on Windows CI | `test_dpapi_tampered_blob_is_unreadable` |
+| Different app entropy cannot decrypt | Verified on Windows CI (not a substitute for the cross-user test) | `test_dpapi_wrong_application_entropy_cannot_decrypt` |
+| Migration from `provider_settings.json`: preserves keys + models + free flag; verify-then-remove; idempotent | Done (any OS + real DPAPI on Windows) | `test_migration_*`, `test_dpapi_migration_end_to_end` |
+| Interrupted migration is recoverable (crash before store write, after store write before cleanup, half-written temp file, failed verification) | Done | `test_crash_*`, `test_half_written_temp_file_is_ignored`, `test_verification_failure_keeps_plaintext` |
+| Corrupted/other-backend `secrets.dat` set aside (not overwritten), app keeps working | Done | `test_corrupted_file_is_set_aside_*`, `test_unreadable_key_gives_safe_state_and_no_crash` |
+| Replace, rotate (verify new key with a real request, roll back to old on failure), delete | Done (rotation uses simulated HTTP) | `test_rotation_*`, `test_delete_removes_key_everywhere_*` |
+| No key in API responses, audit log, SQLite, backups, Git | Done | `test_key_never_in_responses_logs_db_or_backups` |
+| Secret filter now also catches Groq `gsk_`, xAI `xai-`, GitHub `github_pat_` keys (gap found by these tests) | Done | `test_secret_detector_covers_all_supported_providers` |
+| Non-Windows fallback labelled "NOT encrypted, file-permissions-only" in API and UI | Done | `test_default_backend_matches_os_and_is_labelled_honestly` |
+| Admin token (`data/admin.token`) | **Not DPAPI-protected** (owner-only file permissions) | see SECURITY_STATUS.md |
+| Dependency pinning | Added: fastapi 0.165.1 + opentelemetry-api 1.46.0 crashed every API test on a fresh install; requirements are now pinned to the last green set | CI run 47417522241 |
+
 ## Not started (preserved for later slices)
-Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC/credential-manager storage (keys are currently in a 0600 file in the data folder, NOT Windows Credential Manager), update verification, config restore, provider discovery/onboarding flows.
+Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 
 ## Known issues
-- API keys are stored in `data/provider_settings.json` (file permissions only), not encrypted.
+- Admin token is not encrypted; SQLite database and backups are not encrypted (no keys inside).
 - Rate limits/free quotas of providers are not tracked per provider (only reactive cooldown).
