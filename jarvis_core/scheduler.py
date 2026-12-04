@@ -100,15 +100,21 @@ class WindowsToast:
     """Native toast through the WinRT API via PowerShell (Windows only).
     JARVIS registers its own AppUserModelID in HKCU (no admin needed) - without it Windows often drops toasts from unpackaged apps.
     Text is passed via environment variables, never interpolated into the script."""
-    PS = ("$ErrorActionPreference='Stop';"
-          "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
-          "$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
-          "$n=$x.GetElementsByTagName('text');"
-          "$n.Item(0).AppendChild($x.CreateTextNode($env:JV_TITLE)) | Out-Null;$n.Item(1).AppendChild($x.CreateTextNode($env:JV_BODY)) | Out-Null;"
-          "$no=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:JV_AUMID);$set=$no.Setting.ToString();"
-          "$no.Show([Windows.UI.Notifications.ToastNotification]::new($x));"
+    PS = ("$ErrorActionPreference='Stop';$step='start';"
+          "try{"
+          "$step='load-manager';[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime];"
+          "$step='load-xml';[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime];"
+          "[void][Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime];"
+          "$step='template';$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+          "if($x -eq $null){throw 'GetTemplateContent returned null (toast templates unavailable on this Windows edition)'};"
+          "$step='text';$n=$x.GetElementsByTagName('text');"
+          "[void]$n.Item(0).AppendChild($x.CreateTextNode($env:JV_TITLE));[void]$n.Item(1).AppendChild($x.CreateTextNode($env:JV_BODY));"
+          "$step='notifier';$no=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:JV_AUMID);"
+          "if($no -eq $null){throw 'CreateToastNotifier returned null'};$set=$no.Setting.ToString();"
+          "$step='show';$no.Show([Windows.UI.Notifications.ToastNotification]::new($x));"
           "$h='n/a';try{$h=[Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($env:JV_AUMID).Count}catch{};"
-          "Write-Output ('setting='+$set+';history='+$h)")
+          "Write-Output ('setting='+$set+';history='+$h)"
+          "}catch{[Console]::Error.WriteLine('step='+$step+': '+$_.Exception.Message);exit 1}")
 
     def __init__(self, runner=None, reg=None):
         self.runner, self._reg, self.registered = runner or subprocess.run, reg, False
