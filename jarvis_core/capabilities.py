@@ -36,6 +36,9 @@ def probe(app) -> list[dict]:
         ("background scheduler running (last check " + str(int(time.time() - app.scheduler.last_tick)) + "s ago); persistent across restarts; missed ones flagged on startup. Alerts only while JARVIS is running." if running
          else "scheduler NOT running in this process (reminders are stored but will not alert) - started by the normal launcher.")
         + (" Windows start-up: " + ("registered." if st.get("enabled") else "not registered (enable it in Settings > Voice/System)." ) if st.get("supported") else " Start-with-Windows needs Windows."), 2)
+    lb = app.backups.latest()
+    add("backup", "Database backup / restore", "operational",
+        ("last backup " + str(int((time.time() - lb["created"]) / 60)) + " min ago; " if lb else "no backup yet; ") + "verified (integrity + SHA-256), restore needs confirmation phrase + makes a safety backup. Stored on the same disk - copy elsewhere for disaster protection.", 5)
     add("router", "Model router + budget guard", "operational", "classification, tier/cost selection, fallback, budget enforcement (unit-tested)", 1)
     add("dashboard", "Control Center dashboard", "operational", "served by this process; shows only real data", 3)
     add("monitoring_local", "Local host health", "partial", "CPU/RAM/disk of THIS host only. No remote servers, NAS or network devices.", 7)

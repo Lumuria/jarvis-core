@@ -136,7 +136,7 @@ const MIC_ERR = { "not-allowed": "Microphone is blocked. Click the lock icon in 
 // ---------------------------------------------------------------- App shell
 const NAV = { Talk: talk, Reminders: reminders, Memory: memory, Projects: projects, Approvals: tools };
 const SUB = {
-  System: [["Overview", cc], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
+  System: [["Overview", cc], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
   Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
 };
 const TABS = ["Talk", "Reminders", "Memory", "Projects", "Approvals", "System", "Settings"];
@@ -420,6 +420,28 @@ async function reminders() {
         su.supported ? badge(su.enabled ? "operational" : "partial", su.enabled ? "starts at login" : "not registered") : null,
         perm !== "granted" && perm !== "unsupported" ? h("button", { class: "ghost", onclick: async () => { await Notification.requestPermission(); boot(); } }, "Allow browser notifications") : null,
         h("span", { class: "muted" }, "Browser notifications: " + perm)))));
+}
+
+// ---------------------------------------------------------------- Backups
+async function backups() {
+  const list = await api("/backups"), msg = h("p", { class: "muted" });
+  const fmt = (ts) => new Date(ts * 1000).toLocaleString();
+  const act = (label, fn) => h("button", { class: "sm", onclick: async () => { msg.className = "muted"; msg.textContent = "Working..."; try { msg.textContent = await fn(); } catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, label);
+  const rows = list.map((b) => h("tr", {}, h("td", {}, fmt(b.created)), h("td", {}, b.label), h("td", {}, (b.size / 1024).toFixed(0) + " KB"), h("td", {}, String(b.memories ?? "-")),
+    h("td", { class: "row" },
+      act("Verify", async () => { const v = await api(`/backups/${b.name}/verify`, { method: "POST" }); return v.ok ? "OK: integrity and checksum match." : "DAMAGED: checksum ok=" + v.hash_ok + ", integrity ok=" + v.integrity_ok; }),
+      h("button", { class: "sm danger", onclick: async () => {
+        const p = prompt("This REPLACES all current data with this backup (a safety backup is made first).\nType exactly:  RESTORE " + b.name);
+        if (p === null) return;
+        try { const r = await api(`/backups/${b.name}/restore`, { method: "POST", body: { confirm: p } }); msg.className = "muted"; msg.textContent = "Restored. Safety backup: " + r.safety_backup; setTimeout(boot, 1200); }
+        catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, "Restore"))));
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel" }, h("h3", {}, "Backups"),
+      h("p", {}, "JARVIS makes an automatic backup daily (keeps 14) and you can make one any time. Each backup is integrity-checked and checksummed. Config in backups never includes API keys."),
+      h("div", { class: "row" }, h("button", { onclick: async () => { msg.textContent = "Creating..."; try { await api("/backups", { method: "POST" }); boot(); } catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, "Back up now"),
+        h("button", { class: "ghost", onclick: async () => { const d = await api("/memory/export"); const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })), download: "jarvis-memory-export.json" }); document.body.append(a); a.click(); a.remove(); } }, "Export memory (JSON)")),
+      msg, h("p", { class: "muted" }, "Backups are stored in the data folder on this PC. For real protection also copy the data/backups folder to another drive or cloud storage.")),
+    h("div", { class: "panel" }, h("h3", {}, "Available backups"), rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["Created", "Type", "Size", "Memories", ""].map((x) => h("th", {}, x)))), h("tbody", {}, ...rows)) : h("p", { class: "muted" }, "No backups yet."))));
 }
 
 // ---------------------------------------------------------------- Memory

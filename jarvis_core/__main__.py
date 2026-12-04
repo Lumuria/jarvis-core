@@ -24,6 +24,7 @@ def main():
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     app = create_app(s)
     app.scheduler.start()
+    app.backups.start()
     uvicorn.run(app, host=s.host, port=s.port, log_level="warning")
 
 

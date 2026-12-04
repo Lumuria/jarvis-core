@@ -1,6 +1,6 @@
 # J.A.R.V.I.S. Implementation Status
 
-Last updated: 2026-12-04. Statuses are exact; nothing is listed as working unless a test or live check proves it.
+Last updated: 2026-12-04 (slices 1-3). Statuses are exact; nothing is listed as working unless a test or live check proves it.
 "Simulated HTTP" = tests use a fake network to check JARVIS's own logic. That does NOT prove a real provider works.
 
 ## Slice 1 - Billing guard, provider states, new providers  (DONE)
@@ -34,8 +34,22 @@ Last updated: 2026-12-04. Statuses are exact; nothing is listed as working unles
 | Windows toast notification (PowerShell) | Written, **never run on Windows** - best effort; in-app notification is the guaranteed channel | - |
 | Alerts when JARVIS is closed | **Not possible by design.** Missed ones appear on next start. | - |
 
+## Slice 3 - Backup, restore, memory export  (DONE, with limits)
+| Item | Status | Evidence |
+|---|---|---|
+| Consistent online backup (SQLite backup API) + integrity check + SHA-256 manifest | Done | `test_backup_roundtrip_*` |
+| Restore brings back memories AND reminders; makes a safety backup first (undo possible); audit chain stays valid | Done | `test_backup_roundtrip_restore_restores_memory_and_reminders` |
+| Restore needs exact phrase `RESTORE <name>` (enforced by API, not just UI) | Done | `test_restore_needs_exact_phrase` |
+| Tampered/damaged backup detected and refused; live data untouched | Done | `test_tampered_backup_is_detected_and_refused` |
+| Path traversal / bad names rejected | Done | `test_bad_names_rejected` |
+| Backups and config snapshot contain no API keys | Done | `test_backups_contain_no_secrets` |
+| Automatic daily backup (+ on start), keep 14 | Done | `test_auto_backup_once_per_day_and_prune`, `test_background_backup_thread_runs` |
+| Memory export (JSON) | Done | `test_memory_export` |
+| Backup stored only on the same disk | **Limit** - user must copy elsewhere | - |
+| Config *restore* (providers/free flags) from a backup | **Not implemented** (config is saved in manifest only) | - |
+
 ## Not started (preserved for later slices)
-Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC/credential-manager storage (keys are currently in a 0600 file in the data folder, NOT Windows Credential Manager), automatic DB backups/update verification, provider discovery/onboarding flows.
+Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC/credential-manager storage (keys are currently in a 0600 file in the data folder, NOT Windows Credential Manager), update verification, config restore, provider discovery/onboarding flows.
 
 ## Known issues
 - API keys are stored in `data/provider_settings.json` (file permissions only), not encrypted.

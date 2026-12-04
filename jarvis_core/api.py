@@ -21,6 +21,7 @@ from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
 from .scheduler import Scheduler, WindowsToast, get_tz, parse_when
 from .startup import StartupManager
+from .backup import BackupError, BackupManager
 from .router import COMPAT, AnthropicProvider, GeminiProvider, ModelSpec, OpenAICompatProvider, OpenAIProvider, Router
 from .tools import ToolExecutor
 
@@ -85,6 +86,10 @@ class ReminderIn(BaseModel):
     tz: str | None = Field(None, max_length=40)
 
 
+class RestoreIn(BaseModel):
+    confirm: str = ""
+
+
 class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = ""
@@ -124,6 +129,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.executor = ToolExecutor(s, app.db, app.audit, app.memory)
     app.scheduler = Scheduler(app.db, app.audit, WindowsToast())
     app.startup = StartupManager()
+    app.backups = BackupManager(s, app.db, app.audit)
     app.local = LocalAssistant(app.db, app.memory, app.executor, app.audit, s)
     app.local.scheduler = app.scheduler
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
@@ -176,7 +182,41 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     def conv(cid: str):
         return app.db.query("SELECT role,content,ts,meta FROM messages WHERE conv_id=? ORDER BY id", (cid,))
 
+    # ---- backups
+    @app.get("/api/backups", dependencies=A)
+    def bk_list():
+        return app.backups.list()
+
+    @app.post("/api/backups", dependencies=A)
+    def bk_create():
+        try:
+            return app.backups.create()
+        except BackupError as e:
+            raise HTTPException(500, str(e))
+
+    @app.post("/api/backups/{name}/verify", dependencies=A)
+    def bk_verify(name: str):
+        try:
+            return app.backups.verify(name)
+        except BackupError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/backups/{name}/restore", dependencies=A)
+    def bk_restore(name: str, b: RestoreIn):
+        if b.confirm != f"RESTORE {name}":
+            raise HTTPException(409, f'type the exact phrase "RESTORE {name}" to confirm; nothing was changed')
+        try:
+            return app.backups.restore(name)
+        except BackupError as e:
+            raise HTTPException(409, str(e))
+
     # ---- memory
+    @app.get("/api/memory/export", dependencies=A)
+    def mem_export():
+        items = app.db.query("SELECT id,category,project,content,version,created,updated FROM memories ORDER BY id")
+        app.audit.log("user", "memory.export", {"count": len(items)})
+        return {"exported_at": time.time(), "count": len(items), "items": items}
+
     @app.get("/api/memory", dependencies=A)
     def mem_list(q: str = "", category: str | None = None, project: str | None = None, limit: int = 50):
         return {"items": app.memory.search(q, category, project, limit), "categories": CATEGORIES}
