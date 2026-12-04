@@ -37,7 +37,7 @@ class StartupManager:
     def enable(self) -> dict:
         if not self.supported():
             return {"supported": False, "enabled": False, "detail": "Windows only"}
-        with self.reg.OpenKey(self.reg.HKEY_CURRENT_USER, self.key, 0, self.reg.KEY_SET_VALUE) as k:
+        with self.reg.CreateKeyEx(self.reg.HKEY_CURRENT_USER, self.key, 0, self.reg.KEY_SET_VALUE) as k:   # creates the Run key if a fresh profile lacks it
             self.reg.SetValueEx(k, self.name, 0, self.reg.REG_SZ, command())
         return self.status()
 

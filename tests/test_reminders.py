@@ -207,6 +207,7 @@ class FakeReg:
     HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ = 1, 2, 3, 4
     def __init__(self): self.v = {}
     def OpenKey(self, *a): return self
+    CreateKeyEx = OpenKey
     def __enter__(self): return self
     def __exit__(self, *a): return False
     def SetValueEx(self, k, name, _, typ, val): self.v[name] = val
