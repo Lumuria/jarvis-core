@@ -30,7 +30,7 @@ Last updated: 2026-12-04 (slices 1-3). Statuses are exact; nothing is listed as 
 | Edit, delete, snooze, complete | Done | `test_snooze_edit_done_delete` |
 | Natural language EN/AR ("remind me in 10 minutes...", "ذكرني بعد 5 دقائق...") | Done | `test_parse_*`, `test_chat_sets_real_reminder` |
 | Dashboard Reminders tab + toast (snooze/done/dismiss) + browser notification | Done, browser-tested (Chrome, headless) | manual Playwright run |
-| Start-with-Windows (HKCU Run key, `--background`) | Logic tested with fake registry; **real-registry test runs only on Windows CI** | `test_startup_manager_logic_*`, `test_real_windows_registry_roundtrip` |
+| Start-with-Windows (HKCU Run key, `--background`) | Logic tested with fake registry; real-registry round trip **passed on Windows CI** (run 9155353). It first failed on a fresh profile with no Run key; fixed with CreateKeyEx | `test_startup_manager_logic_*`, `test_real_windows_registry_roundtrip` |
 | Windows toast notification (PowerShell) | Written, **never run on Windows** - best effort; in-app notification is the guaranteed channel | - |
 | Alerts when JARVIS is closed | **Not possible by design.** Missed ones appear on next start. | - |
 
