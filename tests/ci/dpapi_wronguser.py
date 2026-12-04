@@ -40,14 +40,21 @@ def main():
     control = (ROOT / "result_same.txt").read_text() if (ROOT / "result_same.txt").exists() else "NO_RESULT"
     print("control (same user):", control)
 
-    sh(["net", "user", USER, PW, "/add"]); 
+    sh(["net", "user", USER, PW, "/add"])
+    sh(["net", "localgroup", "Administrators", USER, "/add"])      # lets the task start; it is still a DIFFERENT user with its own DPAPI keys
     try:
-        ps = ("$p = ConvertTo-SecureString '%s' -AsPlainText -Force; $c = New-Object System.Management.Automation.PSCredential('%s', $p); "
-              "Start-Process -FilePath '%s' -ArgumentList '%s','other' -Credential $c -LoadUserProfile -Wait -WindowStyle Hidden -WorkingDirectory 'C:\\jv_dpapi'"
-              % (PW, USER, sys.executable, str(CODE / "try_decrypt.py")))
-        r = sh(["powershell", "-NoProfile", "-Command", ps], timeout=180)
-        print("start-process rc", r.returncode, (r.stderr or "")[:300])
+        tr = '"%s" "%s" other' % (sys.executable, CODE / "try_decrypt.py")
+        r = sh(["schtasks", "/Create", "/TN", "jvdpapi", "/TR", tr, "/SC", "ONCE", "/ST", "00:00", "/RU", USER, "/RP", PW, "/RL", "HIGHEST", "/F"])
+        print("schtasks create rc", r.returncode, (r.stdout + r.stderr)[:200])
+        r = sh(["schtasks", "/Run", "/TN", "jvdpapi"])
+        print("schtasks run rc", r.returncode, (r.stdout + r.stderr)[:200])
+        import time
+        for _ in range(60):                                         # up to ~120 s
+            if (ROOT / "result_other.txt").exists():
+                break
+            time.sleep(2)
     finally:
+        sh(["schtasks", "/Delete", "/TN", "jvdpapi", "/F"])
         sh(["net", "user", USER, "/delete"])
     other = (ROOT / "result_other.txt").read_text() if (ROOT / "result_other.txt").exists() else "NO_RESULT"
     print("other user:", other)
