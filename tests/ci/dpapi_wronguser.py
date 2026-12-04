@@ -41,9 +41,13 @@ def main():
     print("control (same user):", control)
 
     sh(["net", "user", USER, "/delete"])
-    r = sh(["powershell", "-NoProfile", "-Command",
-            "New-LocalUser -Name '%s' -Password (ConvertTo-SecureString '%s' -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires | Out-String" % (USER, PW)])
-    print("create user rc", r.returncode, (r.stdout + r.stderr).strip()[:300])
+    r = sh(["net", "user", USER, PW, "/add", "/y"])
+    print("net user add rc", r.returncode, (r.stdout + r.stderr).strip()[:300])
+    if r.returncode != 0:     # fall back to PowerShell with a clean module path (the runner's PSModulePath breaks Windows PowerShell 5)
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        r = sh(["powershell", "-NoProfile", "-Command",
+                "Import-Module Microsoft.PowerShell.LocalAccounts; New-LocalUser -Name '%s' -Password (ConvertTo-SecureString '%s' -AsPlainText -Force) -PasswordNeverExpires | Out-String" % (USER, PW)], env=env)
+        print("New-LocalUser rc", r.returncode, (r.stdout + r.stderr).strip()[:400])
     r = sh(["net", "user", USER]); print("user exists check rc", r.returncode, r.stdout.splitlines()[0] if r.stdout else r.stderr[:100])
     r = sh(["net", "localgroup", "Administrators", USER, "/add"])   # lets the task start; it is still a DIFFERENT user with its own DPAPI keys
     print("add to admins rc", r.returncode, (r.stdout + r.stderr).strip()[:150])
