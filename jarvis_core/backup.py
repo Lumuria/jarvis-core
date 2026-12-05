@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -205,6 +206,13 @@ class BackupManager:
         return {"configured": True, "path": c["path"], "enabled": c.get("enabled", True), "keep": c.get("keep", 30), "reachable": reachable,
                 "last": c.get("last"), "count": len(self.list_external()) if reachable else None}
 
+    def _integrity_remote(self, p: Path) -> bool:
+        """SQLite must not be opened in place on a network share (WAL/locking is unsafe there): check a local temp copy."""
+        with tempfile.TemporaryDirectory(prefix="jarvis-verify-") as t:
+            tmp = Path(t) / "check.db"
+            shutil.copyfile(p, tmp)
+            return _integrity(tmp)
+
     def _copy_atomic(self, src: Path, dst: Path):
         part = dst.with_name(dst.name + ".part")
         try:
@@ -227,7 +235,7 @@ class BackupManager:
                 raise BackupError("the destination is not reachable (drive removed, NAS offline or share unavailable)")
             self._copy_atomic(self.dir / name, d / name)
             self._copy_atomic(self.dir / (name + ".json"), d / (name + ".json"))
-            if _sha(d / name) != m["sha256"] or not _integrity(d / name):
+            if _sha(d / name) != m["sha256"] or not self._integrity_remote(d / name):
                 for f in (d / name, d / (name + ".json")):
                     f.unlink(missing_ok=True)
                 raise BackupError("the copy failed verification and was removed")
@@ -277,7 +285,8 @@ class BackupManager:
     def verify_external(self, name: str) -> dict:
         m = self._ext_manifest(name)
         p = self._ext_dir() / name
-        h, i = _sha(p) == m["sha256"], _integrity(p)
+        h = _sha(p) == m["sha256"]
+        i = self._integrity_remote(p) if h else False
         return {"name": name, "ok": h and i, "hash_ok": h, "integrity_ok": i, "where": "external"}
 
     def fetch_external(self, name: str) -> str:
