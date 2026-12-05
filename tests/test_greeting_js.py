@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-SRC = (Path(__file__).resolve().parent.parent / "jarvis_core" / "static" / "app.js").read_text(encoding="utf-8")
+SRC = str(Path(__file__).resolve().parent.parent / "jarvis_core" / "static" / "app.js")   # path, not contents: Windows limits argv length
 JS = r'''
-const src = process.argv[1];
+const src = require("fs").readFileSync(process.argv[1], "utf8");
 const grab = (n) => { const i = src.indexOf("function " + n); let d = 0; for (let k = src.indexOf("{", i); k < src.length; k++) { if (src[k] == "{") d++; if (src[k] == "}" && !--d) return src.slice(i, k + 1); } };
 const store = JSON.parse(process.argv[2]); const PREF = { get: (k, d) => (k in store ? store[k] : d) };
 const isArabic = (s) => /[؀-ۿ]/.test(s);
