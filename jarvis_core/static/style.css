@@ -135,3 +135,4 @@ html,body{overflow-x:hidden}
 .composer textarea{min-width:0}
 .bubble{overflow-wrap:anywhere}
 .topbar .badge{overflow:hidden;text-overflow:ellipsis;max-width:32vw}.topbar{overflow:hidden}
+.slim{width:90px}

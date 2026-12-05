@@ -24,6 +24,10 @@ def probe(app) -> list[dict]:
         add("memory", "Persistent memory", "partial", f"probe failed: {type(e).__name__}", 1)
     add("agents", "Specialised agents", "partial",
         "7 role agents with enforced tool whitelists, step limits, approval gates and run history. Without an AI provider only Researcher, IT Admin and Security Reviewer work (locally, labelled 'no AI'); the rest report needs_ai. Never run against a real model yet.", 9)
+    mo = app.monitor.overview()
+    add("it_monitoring", "IT monitoring (this PC + TCP/HTTP checks)", "operational" if mo["running"] else "partial",
+        f"{len(mo['checks'])} checks, {len(mo['active_alerts'])} active alerts; host CPU/memory/disk thresholds; alerts only on state changes. "
+        + ("Monitor loop running." if mo["running"] else "Monitor loop not running in this process.") + " Not implemented: ICMP ping, SNMP, remote agents, log collection.", 11)
     cc = app.computer.status()
     add("computer", "Windows computer control", "partial",
         ("ENABLED" if cc["enabled"] else "OFF (default)") + f"; allow-listed apps: {', '.join(cc['apps']) or 'none'}. Per-call approval (L2). Not implemented by design: arbitrary commands, keyboard/mouse injection, killing arbitrary processes. "

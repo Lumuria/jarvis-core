@@ -126,6 +126,14 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 - Windows CI run 47517432445: 236 passed / 3 skipped (the same 3 pre-existing skips): real Notepad launch + close, window list, clipboard round-trip and screenshot (valid PNG) all PASSED on the runner.
 - NOT verified: a real human-visible desktop session (what the user sees), URL opening in a real browser (opener is injected in tests), lock_screen (never executed in CI: it would lock the runner).
 
+## Slice 11 - IT monitoring  (DONE for this PC + TCP/HTTP targets; Windows CI result below)
+- Host: real CPU %, memory %, uptime and disk free on Linux (/proc) AND Windows (ctypes: GlobalMemoryStatusEx, GetSystemTimes, GetTickCount64). Before this slice Windows showed no memory/uptime at all.
+- Availability checks you define: TCP port (NAS, router, server, DB) and HTTP(S) endpoint (up = server answered with status < 500; optional TLS verify off for self-signed NAS). Interval 30 s-24 h, timeout 1-10 s, max 50 checks, 500 results kept per check. Link-local/metadata addresses, file:/credentials URLs and bad hostnames are refused.
+- Alerts only on state transitions: DOWN after N consecutive failures (default 2), recovery notice when back, no repeat spam (re-alert after 6 h if still down). Host thresholds (disk free < 10 %, memory > 90 %, CPU avg of 3 samples > 90 %) with hysteresis. Alerts are in-app notifications (toast popup + voice in the dashboard) and Windows toasts via the Slice 5 notifier. Alert state survives restart without duplicate alerts. Everything is in the DB, so it is in backups.
+- Monitor loop starts with the app (and in `--background` mode). IT Admin agent and `monitor_status` tool report it (works without AI).
+- Tests: tests/test_monitor.py (22) - REAL localhost TCP listener started/stopped and real HTTP server returning 200/401/503; injected-snapshot tests for disk/memory thresholds are logic tests; toast delivery uses a stub notifier (real toasts: Slice 5).
+- NOT implemented: ICMP ping, SNMP, remote agents, log/event-log collection, authenticated checks, monitoring while JARVIS is closed (like reminders, it only runs while the app/background process runs).
+
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 

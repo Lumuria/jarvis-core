@@ -187,6 +187,10 @@ const I18N = {
     "This host is not Windows: Windows-only actions are unavailable.": "هذا الجهاز ليس ويندوز: إجراءات ويندوز غير متاحة.",
     "Only these can be launched. Programs inside the sandbox or JARVIS data folder can never be added.": "هذه فقط يمكن تشغيلها. البرامج داخل منطقة العمل أو مجلد بيانات جارفس لا يمكن إضافتها أبداً.",
     "Computer control lets JARVIS open apps and URLs, read the clipboard and take screenshots - each action still needs your approval.\nType exactly:  ENABLE COMPUTER CONTROL": "التحكم بالجهاز يسمح لجارفس بفتح التطبيقات والروابط وقراءة الحافظة والتقاط الشاشة - وكل إجراء يحتاج موافقتك.\nاكتب بالضبط:  ENABLE COMPUTER CONTROL",
+    Monitoring: "المراقبة", "Active alerts": "تنبيهات فعّالة", "No active alerts.": "لا تنبيهات فعّالة.", "This PC": "هذا الجهاز", "Disk used": "القرص المستخدم", "Monitor running.": "المراقبة تعمل.", "Monitor not running.": "المراقبة متوقفة.",
+    "Alert thresholds": "حدود التنبيه", "Alert when free disk below (%)": "نبّه عند انخفاض المساحة الحرة عن (%)", "Alert when memory above (%)": "نبّه عند تجاوز الذاكرة (%)", "Alert when CPU above (%)": "نبّه عند تجاوز المعالج (%)",
+    "CPU samples averaged": "عينات المعالج للمتوسط", "Failures before DOWN": "إخفاقات قبل اعتباره متوقفاً", Save: "حفظ", "Saved.": "تم الحفظ.", "Availability checks": "فحوصات التوفر", "No checks yet.": "لا فحوصات بعد.", "Check now": "افحص الآن",
+    "Name, e.g. NAS": "الاسم مثلاً NAS", "every (s)": "كل (ث)", "Add check": "إضافة فحص", State: "الحالة", Target: "الهدف", Last: "آخر نتيجة", Uptime: "التوفر",
     Talk: "محادثة", Reminders: "تذكيرات", Memory: "الذاكرة", Projects: "المشاريع", Approvals: "الموافقات", System: "النظام", Settings: "الإعدادات",
     Overview: "نظرة عامة", Backups: "النسخ الاحتياطي", "Activity log": "سجل النشاط", Memories: "الذكريات", "Documents & search": "المستندات والبحث", "Usage & cost": "الاستخدام والتكلفة", Roadmap: "خارطة الطريق", "AI providers": "مزودو الذكاء", Voice: "الصوت",
     "Sign out": "تسجيل الخروج", "Stop tools": "إيقاف الأدوات", "Resume tools": "استئناف الأدوات", "AI connected": "الذكاء متصل", "Local assistant (no AI)": "مساعد محلي (بدون ذكاء)",
@@ -212,7 +216,7 @@ function toggleLang() { LANG = LANG === "ar" ? "en" : "ar"; PREF.set("ui", LANG)
 const NAV = { Talk: talk, Reminders: reminders, Agents: agentsTab, Projects: projects, Approvals: tools };
 const SUB = {
   Memory: [["Memories", memory], ["Documents & search", documents]],
-  System: [["Overview", cc], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
+  System: [["Overview", cc], ["Monitoring", monitoring], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
   Settings: [["AI providers", providersTab], ["Voice", voiceSettings], ["Computer control", computerTab]],
 };
 const TABS = ["Talk", "Reminders", "Memory", "Agents", "Projects", "Approvals", "System", "Settings"];
@@ -243,15 +247,15 @@ function startNotifications() {
     try {
       for (const n of await api("/notifications")) {
         if (shownNotes.has(n.id)) continue; shownNotes.add(n.id);
-        const missed = n.kind === "reminder_missed", box = $("#toasts");
+        const missed = n.kind === "reminder_missed" || n.kind === "alert", isMon = n.kind === "alert" || n.kind === "recovery", box = $("#toasts");
         const close = async () => { try { await api(`/notifications/${n.id}/ack`, { method: "POST" }); } catch (_) {} t.remove(); if (tab === "Reminders") boot(); };
-        const t = h("div", { class: "toast" + (missed ? " missed" : ""), role: "alert" }, h("b", {}, (missed ? "Missed reminder: " : "Reminder: ") + n.title), h("div", { class: "muted" }, n.body),
+        const t = h("div", { class: "toast" + (missed ? " missed" : ""), role: "alert" }, h("b", {}, (isMon ? (n.kind === "alert" ? "Alert: " : "Recovered: ") : missed ? "Missed reminder: " : "Reminder: ") + n.title), h("div", { class: "muted" }, n.body),
           h("div", { class: "row" },
             n.reminder_id ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${n.reminder_id}/snooze?minutes=10`, { method: "POST" }); close(); } }, "Snooze 10 min") : null,
             n.reminder_id ? h("button", { class: "sm", onclick: async () => { await api(`/reminders/${n.reminder_id}/done`, { method: "POST" }); close(); } }, "Done") : null,
             h("button", { class: "sm ghost", onclick: close }, "Dismiss")));
         box.append(t); beep("approval");
-        if (PREF.get("speak", true)) speak((missed ? "Missed reminder. " : "Reminder. ") + n.title);
+        if (PREF.get("speak", true)) speak((isMon ? (n.kind === "alert" ? "Alert. " : "Recovered. ") : missed ? "Missed reminder. " : "Reminder. ") + n.title);
         try { if (window.Notification && Notification.permission === "granted") new Notification("J.A.R.V.I.S. reminder", { body: n.title }); } catch (_) {}
       }
     } catch (_) {}
@@ -589,6 +593,34 @@ async function computerTab() {
       h("div", { class: "row" }, h("div", { class: "grow" }, nm), h("div", { class: "grow" }, path), h("button", { onclick: addApp }, T("Add")))),
     h("div", { class: "panel" }, h("h3", {}, T("Running apps JARVIS launched")), st.launched.length ? h("p", {}, st.launched.map((x) => x.app + " (pid " + x.pid + ")").join(", ")) : h("p", { class: "muted" }, T("None."))),
     h("div", { class: "panel" }, h("h3", {}, T("Deliberately not implemented")), h("p", { class: "muted" }, st.not_implemented_by_design.join(" - ")))));
+}
+
+// ---------------------------------------------------------------- IT monitoring
+async function monitoring() {
+  const o = await api("/monitor"), msg = h("p", { class: "muted" });
+  const fail = (e) => { msg.className = "err"; msg.textContent = e.message; };
+  const pct = (v) => (v == null ? "-" : v.toFixed(0) + "%");
+  const hl = o.host_latest || {};
+  const bar = (label, v, bad) => h("div", {}, h("div", { class: "row" }, h("span", { class: "grow" }, label), h("b", {}, pct(v))), h("div", { class: "bar" }, h("i", { style: "width:" + Math.max(0, Math.min(100, v || 0)) + "%" + (bad ? ";background:var(--bad)" : "") })));
+  const th = o.thresholds, thIn = {};
+  const thRow = (k, label) => { thIn[k] = h("input", { type: "number", value: String(th[k]), "aria-label": label }); return h("label", { class: "row" }, h("span", { class: "grow" }, label), h("div", { class: "slim" }, thIn[k])); };
+  const saveTh = async () => { try { const b = {}; for (const k in thIn) b[k] = Number(thIn[k].value); await api("/monitor/thresholds", { method: "PUT", body: b }); msg.className = "muted"; msg.textContent = T("Saved."); } catch (e) { fail(e); } };
+  const f = { name: h("input", { placeholder: T("Name, e.g. NAS") }), kind: h("select", {}, h("option", { value: "tcp" }, "TCP port"), h("option", { value: "http" }, "HTTP(S)")), target: h("input", { placeholder: "192.168.1.10  /  https://example.com", dir: "ltr" }), port: h("input", { type: "number", placeholder: "port (TCP)", min: "1", max: "65535" }), every: h("input", { type: "number", value: "60", min: "30", "aria-label": "seconds" }) };
+  const add = async () => { try { await api("/monitor/checks", { method: "POST", body: { name: f.name.value, kind: f.kind.value, target: f.target.value, port: f.kind.value === "tcp" ? Number(f.port.value) || null : null, interval_s: Number(f.every.value) || 60 } }); monitoring(); } catch (e) { fail(e); } };
+  const rows = o.checks.map((c) => h("tr", {}, h("td", {}, badge(c.state === "up" ? "live" : c.state === "down" ? "offline" : "planned", c.state)), h("td", {}, c.name), h("td", { class: "wrap", dir: "ltr" }, c.target + (c.port ? ":" + c.port : "")),
+    h("td", {}, c.last ? (c.last.latency_ms != null ? c.last.latency_ms + " ms" : c.last.detail) : "-"), h("td", {}, c.uptime_pct_recent == null ? "-" : c.uptime_pct_recent + "%"),
+    h("td", { class: "row" }, h("button", { class: "sm", onclick: async () => { await api(`/monitor/checks/${c.id}/run`, { method: "POST" }); monitoring(); } }, T("Check now")),
+      h("button", { class: "sm danger", onclick: async () => { if (confirm(T("Delete") + " " + c.name + "?")) { await api("/monitor/checks/" + c.id, { method: "DELETE" }); monitoring(); } } }, T("Delete")))));
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    o.active_alerts.length ? h("div", { class: "panel pending" }, h("h3", {}, T("Active alerts")), ...o.active_alerts.map((a) => { const c = a.key.startsWith("check:") ? o.checks.find((x) => "check:" + x.id === a.key) : null; return h("p", {}, (c ? c.name : a.key) + " - " + a.detail); })) : h("div", { class: "panel tip" }, h("p", {}, T("No active alerts."))),
+    h("div", { class: "grid g2" },
+      h("div", { class: "panel" }, h("h3", {}, T("This PC")), bar("CPU", hl.cpu_pct, hl.cpu_pct > th.cpu_pct_max), bar(T("Memory"), hl.mem_pct, hl.mem_pct > th.mem_used_pct_max), bar(T("Disk used"), hl.disk_free_pct == null ? null : 100 - hl.disk_free_pct, hl.disk_free_pct < th.disk_free_pct_min),
+        h("p", { class: "muted" }, o.running ? T("Monitor running.") : T("Monitor not running."))),
+      h("div", { class: "panel" }, h("h3", {}, T("Alert thresholds")), thRow("disk_free_pct_min", T("Alert when free disk below (%)")), thRow("mem_used_pct_max", T("Alert when memory above (%)")), thRow("cpu_pct_max", T("Alert when CPU above (%)")), thRow("cpu_samples", T("CPU samples averaged")), thRow("fail_threshold", T("Failures before DOWN")),
+        h("button", { onclick: saveTh }, T("Save")))),
+    h("div", { class: "panel" }, h("h3", {}, T("Availability checks")), rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["State", "Name", "Target", "Last", "Uptime", ""].map((x) => h("th", {}, x && T(x))))), h("tbody", {}, ...rows)) : h("p", { class: "muted" }, T("No checks yet.")),
+      h("div", { class: "row" }, f.name, f.kind, h("div", { class: "grow" }, f.target), f.port, h("label", { class: "row" }, T("every (s)"), f.every), h("button", { onclick: add }, T("Add check"))), msg,
+      h("p", { class: "muted" }, o.scope))));
 }
 
 // ---------------------------------------------------------------- Agents

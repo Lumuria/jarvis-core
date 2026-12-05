@@ -48,7 +48,7 @@ AGENTS: dict[str, Agent] = {a.id: a for a in [
           frozenset({"fs_list", "fs_read", "fs_write", "memory_search", "docs_search", "calc"}), ("code", "script", "function", "bug", "refactor", "python", "javascript", "fix", "برمج", "كود", "سكربت", "خطأ", "صلح"), 6, None, "المبرمج"),
     Agent("it_admin", "IT Admin", "Checks the health of this PC and explains what it sees.",
           "You are the IT Admin. Use system_info for real numbers; never invent measurements. Recommend, do not execute.",
-          frozenset({"system_info", "memory_search", "docs_search"}), ("cpu", "disk", "ram", "memory usage", "slow", "performance", "system", "health", "uptime", "الجهاز", "بطيء", "قرص", "معالج", "صحة النظام"), 3, "_offline_itadmin", "مسؤول IT"),
+          frozenset({"system_info", "monitor_status", "memory_search", "docs_search"}), ("cpu", "disk", "ram", "memory usage", "slow", "performance", "system", "health", "uptime", "الجهاز", "بطيء", "قرص", "معالج", "صحة النظام"), 3, "_offline_itadmin", "مسؤول IT"),
     Agent("security_reviewer", "Security Reviewer", "Reviews JARVIS's own audit log for failures and tampering.",
           "You are the Security Reviewer. Base every statement on audit_recent output; distinguish facts from suspicion.",
           frozenset({"audit_recent", "memory_search"}), ("security", "audit", "suspicious", "breach", "blocked", "tamper", "log", "أمان", "تدقيق", "مشبوه", "سجل", "اختراق"), 3, "_offline_security", "مراجع الأمان"),
@@ -87,7 +87,8 @@ class AgentRunner:
 
     def _offline_itadmin(self, task):
         r = self.executor.execute("system_info", {}, source="agent:it_admin")
-        return "Raw measurements (no AI interpretation):\n" + json.dumps(r.get("result", r), ensure_ascii=False)[:1500]
+        m = self.executor.execute("monitor_status", {}, source="agent:it_admin")
+        return "Raw measurements (no AI interpretation):\n" + json.dumps(r.get("result", r), ensure_ascii=False)[:1200] + "\nMonitoring:\n" + json.dumps(m.get("result", m), ensure_ascii=False)[:1200]
 
     def _offline_security(self, task):
         v = self.audit.verify()

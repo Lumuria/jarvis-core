@@ -96,6 +96,7 @@ class ToolExecutor:
                            {"content": S(), "category": S(False), "project": S(False)}, self._mem_add))
         self.register(Tool("docs_search", "Search the user's uploaded documents (returns passages).", 1, {"query": S()}, self._docs_search))
         self.register(Tool("audit_recent", "Recent audit-log entries (read only; secrets are already redacted).", 1, {"limit": {"type": "integer", "required": False}}, self._audit_recent))
+        self.register(Tool("monitor_status", "Current IT monitoring state: checks up/down, active alerts, latest host metrics.", 1, {}, self._monitor_status))
         self.register(Tool("task_list", "List open tasks.", 1, {"project": S(False)}, self._task_list))
         self.register(Tool("task_add", "Add a task to a project.", 1, {"title": S(), "project": S(False)}, self._task_add))
         self.register(Tool("fs_write", "Create/overwrite a file in the sandbox (existing file is backed up).", 2,
@@ -276,6 +277,13 @@ class ToolExecutor:
 
     def _audit_recent(self, a):
         return [{"ts": r["ts"], "actor": r["actor"], "action": r["action"], "ok": bool(r["ok"])} for r in self.audit.list(max(1, min(int(a.get("limit", 30)), 100)))]
+
+    def _monitor_status(self, a):
+        m = getattr(self, "monitor", None)
+        if m is None:
+            raise ToolError("monitoring is not available")
+        o = m.overview()
+        return {"checks": [{"name": c["name"], "state": c["state"], "last": (c["last"] or {}).get("detail")} for c in o["checks"]], "active_alerts": o["active_alerts"], "host": o["host_latest"]}
 
     def _task_list(self, a):
         q, p = "SELECT id,project,title,status,priority,due FROM tasks WHERE status!='done'", []

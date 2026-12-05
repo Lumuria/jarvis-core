@@ -64,6 +64,7 @@ def main():
     app = create_app(s)
     app.scheduler.start()
     app.backups.start()
+    app.monitor.start()
     uvicorn.run(app, host=s.host, port=s.port, log_level="warning")
 
 

@@ -24,6 +24,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text);
 CREATE TABLE IF NOT EXISTS agent_runs(
   id TEXT PRIMARY KEY, ts REAL NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL, mode TEXT, result TEXT,
   steps TEXT, tokens_in INTEGER, tokens_out INTEGER, provider TEXT, model TEXT, project TEXT, chain_id TEXT);
+CREATE TABLE IF NOT EXISTS monitor_checks(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, port INTEGER, interval_s INTEGER NOT NULL,
+  timeout_s REAL NOT NULL, verify_tls INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS monitor_results(
+  id INTEGER PRIMARY KEY, check_id INTEGER NOT NULL, ts REAL NOT NULL, ok INTEGER NOT NULL, latency_ms REAL, detail TEXT);
+CREATE INDEX IF NOT EXISTS ix_mres ON monitor_results(check_id, id);
+CREATE TABLE IF NOT EXISTS monitor_alerts(key TEXT PRIMARY KEY, active INTEGER NOT NULL, since REAL NOT NULL, last_alert REAL NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS monitor_host(id INTEGER PRIMARY KEY, ts REAL NOT NULL, cpu_pct REAL, mem_pct REAL, disk_free_pct REAL);
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, conv_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts REAL NOT NULL, meta TEXT);
 CREATE INDEX IF NOT EXISTS ix_msg_conv ON messages(conv_id, id);

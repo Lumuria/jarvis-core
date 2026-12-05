@@ -19,6 +19,7 @@ from .local_brain import LocalAssistant
 from .db import Database
 from .agents import AGENTS, AgentRunner
 from .computer import ComputerControl
+from .monitor import Monitor, MonitorError
 from .tools import ToolError
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
@@ -119,6 +120,16 @@ class AppIn(BaseModel):
     confirm: str = Field("", max_length=80)
 
 
+class CheckIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    kind: str = Field(..., max_length=8)
+    target: str = Field(..., max_length=500)
+    port: int | None = Field(None, ge=1, le=65535)
+    interval_s: int = Field(60, ge=30, le=86400)
+    timeout_s: float = Field(5, ge=1, le=10)
+    verify_tls: bool = True
+
+
 class RestoreIn(BaseModel):
     confirm: str = ""
 
@@ -165,6 +176,8 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.backups = BackupManager(s, app.db, app.audit)
     app.local = LocalAssistant(app.db, app.memory, app.executor, app.audit, s)
     app.local.scheduler = app.scheduler
+    app.monitor = Monitor(s, app.db, app.audit, app.scheduler)
+    app.executor.monitor = app.monitor
     app.computer = ComputerControl(s, app.audit, app.executor)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
@@ -296,6 +309,44 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         for n in r["providers"]:
             _apply_live(n)
         return r
+
+    # ---- IT monitoring
+    @app.get("/api/monitor", dependencies=A)
+    def mon_get():
+        return app.monitor.overview()
+
+    @app.post("/api/monitor/checks", dependencies=A)
+    def mon_add(b: CheckIn):
+        try:
+            return app.monitor.add_check(b.name, b.kind, b.target, b.port, b.interval_s, b.timeout_s, b.verify_tls)
+        except MonitorError as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete("/api/monitor/checks/{cid}", dependencies=A)
+    def mon_del(cid: int):
+        if not app.monitor.delete_check(cid):
+            raise HTTPException(404, "no such check")
+        return {"ok": True}
+
+    @app.post("/api/monitor/checks/{cid}/run", dependencies=A)
+    def mon_run(cid: int):
+        try:
+            return app.monitor.run_check(cid)
+        except KeyError:
+            raise HTTPException(404, "no such check")
+
+    @app.get("/api/monitor/checks/{cid}/history", dependencies=A)
+    def mon_hist(cid: int, limit: int = Query(100, ge=1, le=500)):
+        if not app.monitor.get_check(cid):
+            raise HTTPException(404, "no such check")
+        return app.monitor.history(cid, limit)
+
+    @app.put("/api/monitor/thresholds", dependencies=A)
+    def mon_th(b: dict):
+        try:
+            return app.monitor.set_thresholds(b)
+        except MonitorError as e:
+            raise HTTPException(422, str(e))
 
     # ---- computer control
     @app.get("/api/computer", dependencies=A)
