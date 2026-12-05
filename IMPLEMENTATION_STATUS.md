@@ -156,3 +156,14 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - REAL: HMAC/replay/allow-list/dedupe logic, real local HTTP server receiving signed outbound n8n events incl. retry/backoff, real monitor alert -> event.
 - SIMULATED: Meta Graph API (httpx.MockTransport).
 - **NOT VERIFIED: any real Meta WhatsApp account/number, any real n8n instance, public HTTPS tunnel.** Needs the user's own Meta app + tunnel (see final documentation).
+
+## Slice 13 - Arabic/English voice (browser-based)
+
+**Implemented (app.js, pure helpers + wiring)**
+- `scriptRuns`: mixed Arabic/English replies are split into runs and each run is spoken with a voice of its own language (before: one voice for the whole text).
+- `nextMicLang`: the microphone language follows what you just said (Arabic -> ar-SY unless you chose another Arabic variant; English -> en-US), switchable in Settings > Voice ("Follow my language").
+- `voiceCommand`: spoken "stop / اسكت / وقف / كفى / bye ..." ends conversation mode locally and is never sent to the AI; "Jarvis ..." / "جارفس ..." prefix is stripped. Only the exact short command counts ("stop the backup job" is a normal request).
+- Existing: hold-to-talk, hands-free conversation loop, Esc/Stop, voice picker, rate/pitch, greeting.
+
+**Tests:** tests/test_voice_js.py (17, real Node on the real app.js functions). Linux full suite + ASCII-locale run see commit CI.
+**NOT implemented / NOT verified:** wake word ("Hey Jarvis" without pressing anything), streaming/real-time duplex conversation, server-side or offline speech, Arabic dialect-quality recognition. Real browser microphone/speech-synthesis behaviour and Arabic Windows voices cannot be verified on CI.

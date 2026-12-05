@@ -72,7 +72,7 @@ def probe(app) -> list[dict]:
         add(f"provider_{name}", f"AI provider: {name}", st, d, 1)
 
     add("voice", "Voice (browser read-aloud + push-to-talk + sounds)", "partial",
-        "runs in the dashboard using browser features (needs Chrome/Edge; Arabic needs an Arabic Windows voice). No wake word, no real-time conversation, no server-side speech. Cannot be verified from the server.", 5)
+        "runs in the dashboard using browser features (needs Chrome/Edge; Arabic needs an Arabic Windows voice). Mixed Arabic/English replies are spoken with a voice per language; mic language follows what you said; spoken stop commands work locally. No wake word, no real-time/streaming conversation, no server-side speech. Cannot be verified from the server.", 5)
 
     # ---- not built
     for id, name, phase, d in [

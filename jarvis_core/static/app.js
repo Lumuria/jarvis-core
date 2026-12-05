@@ -75,6 +75,35 @@ function chunks(t, max = 170) {
   if (cur) out.push(cur);
   return out.flatMap((c) => (c.length > 260 ? c.match(/.{1,240}(\s|$)/g) : [c]));
 }
+
+// ---- bilingual voice helpers (pure functions, unit-tested in Node)
+// split text into runs of Arabic / Latin so each run is spoken by a voice of its own language
+function scriptRuns(t) {
+  const runs = []; let cur = "", curLang = null;
+  for (const part of t.split(/(\s+)/)) {
+    if (!part) continue;
+    const l = /[؀-ۿݐ-ݿ]/.test(part) ? "ar" : /[A-Za-z]/.test(part) ? "en" : null;   // digits/punctuation/space follow the current run
+    if (l && curLang && l !== curLang) { runs.push([curLang, cur.trim()]); cur = ""; }
+    if (l) curLang = l;
+    cur += part;
+  }
+  if (cur.trim()) runs.push([curLang || "en", cur.trim()]);
+  return runs.filter(([, x]) => x);
+}
+// mic language follows what the person just said: Arabic speech -> next listen in Arabic, English -> English
+function nextMicLang(current, transcript) {
+  const ar = (transcript.match(/[؀-ۿ]/g) || []).length, en = (transcript.match(/[A-Za-z]/g) || []).length;
+  if (!ar && !en) return current;
+  if (ar > en) return current.startsWith("ar") ? current : "ar-SY";
+  return current.startsWith("en") ? current : "en-US";
+}
+// local voice commands that never go to the AI. "Jarvis ..." / "جارفس ..." prefix is stripped (this is NOT wake-word detection)
+function voiceCommand(text) {
+  const t = text.trim().replace(/^(hey\s+|hi\s+|يا\s+)?(jarvis|j\.?a\.?r\.?v\.?i\.?s|جارفس|جاروس|جارفيس)[\s,،:.!-]*/i, "").trim();
+  const low = t.toLowerCase().replace(/[.!؟?،,]+$/g, "");
+  if (/^(stop|stop talking|be quiet|quiet|silence|cancel|enough|shut up|that'?s all|goodbye|bye)$/.test(low) || /^(اسكت|سكوت|وقف|توقف|كفى|كفي|خلص|بس|الغاء|إلغاء|مع السلامة)$/.test(low)) return { cmd: "stop", text: t };
+  return { cmd: null, text: t || text.trim() };
+}
 let speakToken = 0, isSpeaking = false;
 function stopSpeaking() { speakToken++; isSpeaking = false; if (synth) synth.cancel(); }
 function speak(text, opts = {}) {
@@ -82,15 +111,16 @@ function speak(text, opts = {}) {
     if (!synth) return resolve("Speech is not supported in this browser.");
     stopSpeaking();
     const clean = cleanForSpeech(text); if (!clean) return resolve("");
-    const lang = isArabic(clean) ? "ar" : "en", v = pickVoice(lang);
-    if (lang === "ar" && !v) return resolve("No Arabic voice is installed in Windows (Settings > Time & language > Speech > Add voices).");
-    const my = ++speakToken, parts = chunks(clean); let i = 0; isSpeaking = true;
+    const runs = scriptRuns(clean), need = runs.map(([l]) => l);
+    if (need.includes("ar") && !pickVoice("ar")) return resolve("No Arabic voice is installed in Windows (Settings > Time & language > Speech > Add voices).");
+    const my = ++speakToken, parts = runs.flatMap(([l, x]) => chunks(x).map((c) => [l, c])); let i = 0; isSpeaking = true;
     if (opts.onstart) opts.onstart();
     const next = () => {
       if (my !== speakToken) return resolve("");
       if (i >= parts.length) { isSpeaking = false; return resolve(""); }
-      const u = new SpeechSynthesisUtterance(parts[i++]);
-      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+      const [pl, txt] = parts[i++], v = pickVoice(pl);
+      const u = new SpeechSynthesisUtterance(txt);
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = pl === "ar" ? "ar-SA" : "en-US";
       u.rate = PREF.get("rate", 1); u.pitch = PREF.get("pitch", 1);
       u.onend = next; u.onerror = next; synth.speak(u);
     };
@@ -187,6 +217,7 @@ const I18N = {
     "Integration log": "سجل التكاملات", "Approvals are never possible over WhatsApp - they stay in the dashboard.": "لا يمكن الموافقة على أي إجراء عبر واتساب - تبقى في لوحة التحكم.",
     "JARVIS signs every message (HMAC-SHA256). n8n can only notify, remember, add tasks or chat - never approve or run tools.": "جارفس يوقّع كل رسالة (HMAC-SHA256). n8n يستطيع فقط الإشعار والتذكر وإضافة مهام والمحادثة - لا الموافقة ولا تشغيل الأدوات.",
     "Your number(s), comma-separated": "رقمك/أرقامك مفصولة بفاصلة", "Forward alerts to WhatsApp (only inside the free 24 h window)": "إرسال التنبيهات إلى واتساب (ضمن نافذة الـ24 ساعة المجانية فقط)",
+    "Follow my language (mic switches Arabic/English)": "اتّبع لغتي (المايك يبدّل عربي/إنكليزي)",
     "Computer control": "التحكم بالجهاز", "Allowed apps": "التطبيقات المسموحة", "Turn off": "إيقاف", "Turn on...": "تشغيل...", Add: "إضافة", "None.": "لا يوجد.", "Deliberately not implemented": "غير منفّذ عمداً",
     "name, e.g. vscode": "الاسم مثلاً vscode", "Running apps JARVIS launched": "التطبيقات التي شغّلها جارفس",
     "ON - every action is shown in Approvals and waits for your approval.": "مفعّل - كل إجراء يظهر في الموافقات وينتظر موافقتك.",
@@ -364,7 +395,7 @@ async function talk() {
     if (handsfree || busy || state === "listening") return;
     stopSpeaking(); beep("listen"); setState("listening", "Listening...");
     const r = await listenOnce(lang(), (t) => setState("listening", t));
-    if (r.text) { setState("thinking"); await ask(r.text); }
+    if (r.text) { const vc = voiceCommand(r.text); if (vc.cmd === "stop") { setState("idle"); return; } if (PREF.get("autolang", true)) PREF.set("lang", nextMicLang(lang(), r.text)); setState("thinking"); await ask(vc.text); }
     else setState("idle", MIC_ERR[r.error] || "I didn't hear anything. Hold the button while you speak.");
   };
   const holdStop = () => { if (!handsfree) stopListening(); };
@@ -377,7 +408,12 @@ async function talk() {
       const r = await listenOnce(lang(), (t) => setState("listening", t));
       if (!handsfree) break;
       if (r.error && MIC_ERR[r.error] && r.error !== "no-speech" && r.error !== "aborted") { setState("idle", MIC_ERR[r.error]); handsfree = false; break; }
-      if (r.text) await ask(r.text); else await new Promise((res) => setTimeout(res, 400));
+      if (r.text) {
+        const vc = voiceCommand(r.text);
+        if (vc.cmd === "stop") { handsfree = false; break; }                       // spoken "stop"/"اسكت" ends conversation mode locally
+        if (PREF.get("autolang", true)) PREF.set("lang", nextMicLang(lang(), r.text));
+        await ask(vc.text);
+      } else await new Promise((res) => setTimeout(res, 400));
     }
     convBtn.textContent = T("Conversation mode: off"); convBtn.classList.remove("on"); if (state === "listening") setState("idle");
   };
@@ -432,7 +468,7 @@ async function voiceSettings() {
       synth ? h("p", { class: "muted" }, VOICES.length + " voices detected on this device.") : h("p", { class: "err" }, "This browser has no speech synthesis.")),
     h("div", { class: "grid g2" }, picker("en", "English"), picker("ar", "Arabic")),
     h("div", { class: "panel" }, h("h3", {}, "Delivery"), slider("Speaking speed", "rate", 0.6, 1.4, 0.05, 1), slider("Pitch", "pitch", 0.6, 1.4, 0.05, 1), slider("Sound-effect volume", "sfxvol", 0, 1, 0.05, 0.5),
-      h("div", { class: "row", style: "margin-top:12px" }, chk("Speak replies", "speak", true), chk("Sound effects", "sound", true))),
+      h("div", { class: "row", style: "margin-top:12px" }, chk("Speak replies", "speak", true), chk("Sound effects", "sound", true), chk("Follow my language (mic switches Arabic/English)", "autolang", true))),
     h("div", { class: "panel" }, h("h3", {}, "Microphone"), h("p", { class: "muted" }, "Language JARVIS listens for. Speech recognition uses the browser's online service, so it needs internet."), mic),
     h("div", { class: "panel" }, h("h3", {}, "How JARVIS greets you"),
       h("p", { class: "muted" }, "Spoken when the Talk screen opens: \"Good morning / afternoon / evening, <title> <name>\"."),
