@@ -133,6 +133,29 @@ function listenOnce(lang, onInterim) {
 const stopListening = () => { try { if (currentRec) currentRec.stop(); } catch (_) {} };
 const MIC_ERR = { "not-allowed": "Microphone is blocked. Click the lock icon in the address bar and allow the microphone.", "service-not-allowed": "Microphone is blocked. Allow it in the browser settings.", network: "Speech recognition needs an internet connection (the browser sends audio to its speech service).", "audio-capture": "No microphone was found.", unsupported: "Speech recognition is not supported in this browser. Use Chrome or Edge.", "start-failed": "Could not start the microphone." };
 
+// ---------------------------------------------------------------- UI language (shell + Talk screen only; other tabs are still English)
+const I18N = {
+  ar: { Talk: "محادثة", Reminders: "تذكيرات", Memory: "الذاكرة", Projects: "المشاريع", Approvals: "الموافقات", System: "النظام", Settings: "الإعدادات",
+    Overview: "نظرة عامة", Backups: "النسخ الاحتياطي", "Activity log": "سجل النشاط", "Usage & cost": "الاستخدام والتكلفة", Roadmap: "خارطة الطريق", "AI providers": "مزودو الذكاء", Voice: "الصوت",
+    "Sign out": "تسجيل الخروج", "Stop tools": "إيقاف الأدوات", "Resume tools": "استئناف الأدوات", "AI connected": "الذكاء متصل", "Local assistant (no AI)": "مساعد محلي (بدون ذكاء)",
+    Authenticate: "دخول", "Admin token": "رمز المدير", "Authentication failed": "فشل الدخول", "Enter the admin token (file data/admin.token).": "أدخل رمز المدير (الملف data/admin.token).",
+    "Hold to talk": "اضغط للتحدث", Send: "إرسال", Stop: "إيقاف", Speak: "انطق", "Speak replies": "نطق الردود", Review: "مراجعة",
+    "Conversation mode: on": "وضع المحادثة: يعمل", "Conversation mode: off": "وضع المحادثة: متوقف",
+    "Ready. Hold the mic or press Space to talk.": "جاهز. اضغط على الميكروفون أو مسطرة المسافة للتحدث.", "Listening...": "أسمعك...", "Thinking...": "أفكر...", "Speaking... (Esc to stop)": "أتحدث... (Esc للإيقاف)",
+    "Type or speak to JARVIS...": "اكتب أو تكلم مع جارفس...", "Local assistant (rule-based, not AI) - tap to connect a free AI": "مساعد محلي (قواعد جاهزة وليس ذكاءً اصطناعياً) - اضغط لربط ذكاء مجاني",
+    "Waiting for your approval (nothing has run yet).": "بانتظار موافقتك (لم يُنفَّذ شيء بعد)." },
+};
+let LANG = PREF.get("ui", "en");
+const T = (k) => (LANG === "ar" && I18N.ar[k]) || k;
+function applyLang() {
+  document.documentElement.lang = LANG; document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
+  $("#tokenInput").placeholder = T("Admin token"); $("#loginBtn").textContent = T("Authenticate");
+  $("#loginHint").textContent = T("Enter the admin token (file data/admin.token).");
+  document.querySelectorAll(".js-lang").forEach((b) => { b.textContent = LANG === "ar" ? "English" : "العربية"; });
+  document.querySelectorAll(".js-logout").forEach((b) => { b.textContent = T("Sign out"); });
+}
+function toggleLang() { LANG = LANG === "ar" ? "en" : "ar"; PREF.set("ui", LANG); applyLang(); if (TOKEN) boot(); }
+
 // ---------------------------------------------------------------- App shell
 const NAV = { Talk: talk, Reminders: reminders, Memory: memory, Projects: projects, Approvals: tools };
 const SUB = {
@@ -140,6 +163,8 @@ const SUB = {
   Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
 };
 const TABS = ["Talk", "Reminders", "Memory", "Projects", "Approvals", "System", "Settings"];
+const ICON = { Talk: "💬", Reminders: "⏰", Memory: "🧠", Projects: "📁", Approvals: "✅", System: "🖥", Settings: "⚙" };
+let pendingCount = 0;
 let tab = "Talk", conv = null, timer = null, leave = null;
 const sub = { System: "Overview", Settings: "AI providers" };
 function go(t, s) { tab = t; if (s) sub[t] = s; boot(); }
@@ -148,11 +173,11 @@ function boot() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   clearInterval(timer); if (leave) { leave(); leave = null; }
   const nav = $("#nav"); nav.replaceChildren();
-  TABS.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", onclick: () => go(t) }, t)));
+  TABS.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", "aria-current": t === tab ? "page" : false, onclick: () => go(t) }, h("span", { class: "ic", "aria-hidden": "true" }, ICON[t]), h("span", {}, T(t)), t === "Approvals" && pendingCount ? h("span", { class: "dot" }, String(pendingCount)) : null)));
   const sn = $("#subnav"); sn.replaceChildren();
-  if (SUB[tab]) { sn.classList.remove("hidden"); SUB[tab].forEach(([l]) => sn.append(h("button", { class: l === sub[tab] ? "on" : "", onclick: () => go(tab, l) }, l))); }
+  if (SUB[tab]) { sn.classList.remove("hidden"); SUB[tab].forEach(([l]) => sn.append(h("button", { class: l === sub[tab] ? "on" : "", onclick: () => go(tab, l) }, T(l)))); }
   else sn.classList.add("hidden");
-  $("#view").className = tab === "Talk" ? "talkview" : "";
+  $("#view").className = tab === "Talk" ? "talkview" : ""; applyLang();
   const fn = SUB[tab] ? SUB[tab].find(([l]) => l === sub[tab])[1] : NAV[tab];
   fn().catch((e) => $("#view").replaceChildren(h("div", { class: "panel err" }, e.message)));
   refreshHeader(); startNotifications();
@@ -184,18 +209,19 @@ function startNotifications() {
 async function refreshHeader() {
   try {
     const s = await api("/status");
-    const mb = $("#modeBadge"); mb.className = "badge " + (s.offline_mode ? "b-partial" : "b-live");
-    mb.textContent = s.offline_mode ? "Local assistant (no AI)" : "AI connected";
-    const hb = $("#haltBtn"); hb.textContent = s.halted ? "Resume tools" : "Stop tools";
-    hb.onclick = async () => { await api("/stop", { method: "POST", body: { halt: !s.halted } }); boot(); };
+    document.querySelectorAll(".js-badge").forEach((mb) => { mb.className = "badge js-badge " + (s.offline_mode ? "b-partial" : "b-live"); mb.textContent = T(s.offline_mode ? "Local assistant (no AI)" : "AI connected"); });
+    document.querySelectorAll(".js-halt").forEach((hb) => { hb.textContent = T(s.halted ? "Resume tools" : "Stop tools"); hb.onclick = async () => { await api("/stop", { method: "POST", body: { halt: !s.halted } }); boot(); }; });
+    try { const n = (await api("/approvals")).filter((a) => a.status === "pending").length; if (n !== pendingCount) { pendingCount = n; const b = [...$("#nav").children].find((x, i) => TABS[i] === "Approvals"); if (b) { const d = b.querySelector(".dot"); if (d) d.remove(); if (n) b.append(h("span", { class: "dot" }, String(n))); } } } catch (_) {}
   } catch (_) {}
 }
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault(); TOKEN = $("#tokenInput").value.trim();
   try { await api("/status"); sessionStorage.setItem("jt", TOKEN); $("#loginErr").textContent = ""; boot(); }
-  catch (x) { $("#loginErr").textContent = "Authentication failed"; TOKEN = ""; }
+  catch (x) { $("#loginErr").textContent = T("Authentication failed"); TOKEN = ""; }
 });
-$("#logoutBtn").addEventListener("click", logout);
+document.querySelectorAll(".js-logout").forEach((b) => b.addEventListener("click", logout));
+document.querySelectorAll(".js-lang").forEach((b) => b.addEventListener("click", toggleLang));
+applyLang();
 
 // ---------------------------------------------------------------- Command Center
 async function cc() {
@@ -241,18 +267,18 @@ async function talk() {
   const orb = h("div", { class: "orb", "data-state": "idle" }, h("i", { class: "ring r1" }), h("i", { class: "ring r2" }), h("i", { class: "core" }));
   const caption = h("div", { class: "caption", "aria-live": "polite", dir: "auto" });
   const log = h("div", { class: "log", "aria-live": "polite" });
-  const input = h("textarea", { rows: "1", placeholder: "Type or speak to JARVIS...  /  اكتب أو تكلم", dir: "auto", "aria-label": "Message" });
-  const CAP = { idle: "Ready. Hold the mic or press Space to talk.", listening: "Listening...", thinking: "Thinking...", speaking: "Speaking... (Esc to stop)" };
+  const input = h("textarea", { rows: "1", placeholder: T("Type or speak to JARVIS..."), dir: "auto", "aria-label": "Message" });
+  const CAP = { get idle() { return T("Ready. Hold the mic or press Space to talk."); }, get listening() { return T("Listening..."); }, get thinking() { return T("Thinking..."); }, get speaking() { return T("Speaking... (Esc to stop)"); } };
   let state = "idle", handsfree = false, busy = false;
-  const micBtn = h("button", { class: "mic", title: "Hold to talk (or hold Space)", "aria-label": "Hold to talk" }, h("span", { class: "micicon" }, "●"), h("span", {}, "Hold to talk"));
-  const convBtn = h("button", { class: "pill", title: "JARVIS keeps listening after each answer" }, "Conversation mode: off");
+  const micBtn = h("button", { class: "mic", title: "Hold to talk (or hold Space)", "aria-label": "Hold to talk" }, h("span", { class: "micicon" }, "●"), h("span", {}, T("Hold to talk")));
+  const convBtn = h("button", { class: "pill", title: "JARVIS keeps listening after each answer" }, T("Conversation mode: off"));
   const setState = (s, text) => { state = s; orb.dataset.state = s; caption.textContent = text == null ? CAP[s] : text; micBtn.classList.toggle("on", s === "listening"); };
   setState("idle");
   const add = (role, text, meta) => {
     const kids = [h("div", { class: "btext", dir: "auto" }, text)];
     if (meta) kids.push(h("div", { class: "bmeta" }, meta));
-    if (role === "assistant") kids.push(h("button", { class: "sm ghost", onclick: () => { speak(text, { onstart: () => setState("speaking") }).then(() => setState("idle")); } }, "Speak"));
-    log.append(h("div", { class: "bubble " + role }, ...kids)); log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight);
+    if (role === "assistant") kids.push(h("button", { class: "sm ghost", onclick: () => { speak(text, { onstart: () => setState("speaking") }).then(() => setState("idle")); } }, T("Speak")));
+    log.append(h("div", { class: "bubble " + role }, ...kids)); log.scrollTop = log.scrollHeight; 
   };
   const ask = async (text) => {
     text = text.trim(); if (!text || busy) return; busy = true; input.value = ""; add("user", text); beep("send"); setState("thinking");
@@ -261,7 +287,7 @@ async function talk() {
       conv = r.conversation_id;
       const meta = r.handled_by === "local" ? "local assistant - rule-based, not AI" : r.handled_by === "command" ? "command" : r.error ? "error" : `${r.provider}/${r.model} - ${r.tokens.in + r.tokens.out} tokens`;
       add("assistant", r.reply, meta + (r.tool_calls && r.tool_calls.length ? " - tools: " + r.tool_calls.map((t) => t.tool + ":" + t.status).join(", ") : ""));
-      if (r.pending_approvals && r.pending_approvals.length) { add("system", "Waiting for your approval (nothing has run yet)."); log.lastChild.append(h("button", { class: "sm", onclick: () => go("Approvals") }, "Review")); beep("approval"); }
+      if (r.pending_approvals && r.pending_approvals.length) { add("system", T("Waiting for your approval (nothing has run yet).")); log.lastChild.append(h("button", { class: "sm", onclick: () => go("Approvals") }, T("Review"))); beep("approval"); }
       else beep(r.error ? "error" : "reply");
       if (PREF.get("speak", true) && r.reply) { const msg = await speak(r.reply, { onstart: () => setState("speaking") }); if (msg) setState("idle", msg); }
     } catch (e) { add("system", "Error: " + e.message); beep("error"); }
@@ -289,14 +315,14 @@ async function talk() {
       if (r.error && MIC_ERR[r.error] && r.error !== "no-speech" && r.error !== "aborted") { setState("idle", MIC_ERR[r.error]); handsfree = false; break; }
       if (r.text) await ask(r.text); else await new Promise((res) => setTimeout(res, 400));
     }
-    convBtn.textContent = "Conversation mode: off"; convBtn.classList.remove("on"); if (state === "listening") setState("idle");
+    convBtn.textContent = T("Conversation mode: off"); convBtn.classList.remove("on"); if (state === "listening") setState("idle");
   };
   convBtn.addEventListener("click", () => {
-    handsfree = !handsfree; convBtn.classList.toggle("on", handsfree); convBtn.textContent = "Conversation mode: " + (handsfree ? "on" : "off");
+    handsfree = !handsfree; convBtn.classList.toggle("on", handsfree); convBtn.textContent = T("Conversation mode: " + (handsfree ? "on" : "off"));
     if (handsfree) { beep("listen"); converse(); } else { stopListening(); stopSpeaking(); }
   });
-  const speakChk = h("label", { class: "pill chk" }, h("input", { type: "checkbox", checked: PREF.get("speak", true) ? true : false, onchange: (e) => { PREF.set("speak", e.target.checked); if (!e.target.checked) stopSpeaking(); } }), "Speak replies");
-  const stopBtn = h("button", { class: "pill", onclick: () => { handsfree = false; stopListening(); stopSpeaking(); setState("idle"); } }, "Stop");
+  const speakChk = h("label", { class: "pill chk" }, h("input", { type: "checkbox", checked: PREF.get("speak", true) ? true : false, onchange: (e) => { PREF.set("speak", e.target.checked); if (!e.target.checked) stopSpeaking(); } }), T("Speak replies"));
+  const stopBtn = h("button", { class: "pill", onclick: () => { handsfree = false; stopListening(); stopSpeaking(); setState("idle"); } }, T("Stop"));
   // keyboard: hold Space to talk, Esc to stop
   const typing = (t) => t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
   const kd = (e) => { if (e.code === "Space" && !e.repeat && !typing(e.target) && e.target.tagName !== "BUTTON") holdStart(e); if (e.key === "Escape") stopBtn.click(); };
@@ -304,15 +330,17 @@ async function talk() {
   document.addEventListener("keydown", kd); document.addEventListener("keyup", ku);
   leave = () => { document.removeEventListener("keydown", kd); document.removeEventListener("keyup", ku); handsfree = false; stopListening(); stopSpeaking(); };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
-  const chips = h("div", { class: "chips" }, ...(lang().startsWith("ar") ? CHIPS.ar : CHIPS.en).map((c) => h("button", { class: "chip", onclick: () => { if (c.endsWith(" ")) { input.value = c; input.focus(); } else ask(c); } }, c)));
-  const mode = ai ? h("span", { class: "modeline" }, "AI connected") : h("button", { class: "modeline warn", onclick: () => go("Settings", "AI providers") }, "Local assistant (rule-based, not AI) - tap to connect a free AI");
+  const chips = h("div", { class: "chips" }, ...(LANG === "ar" || lang().startsWith("ar") ? CHIPS.ar : CHIPS.en).map((c) => h("button", { class: "chip", onclick: () => { if (c.endsWith(" ")) { input.value = c; input.focus(); } else ask(c); } }, c)));
+  const mode = ai ? h("span", { class: "modeline" }, T("AI connected")) : h("button", { class: "modeline warn", onclick: () => go("Settings", "AI providers") }, T("Local assistant (rule-based, not AI) - tap to connect a free AI"));
   if (conv) (await api("/conversations/" + conv)).forEach((m) => add(m.role, m.content));
   $("#view").replaceChildren(h("div", { class: "talk" },
-    h("div", { class: "stage" }, mode, orb, caption, h("div", { class: "controls" }, micBtn, convBtn, speakChk, stopBtn), chips),
+    h("div", { class: "stage" }, orb, h("div", { class: "stage-info" }, caption, mode)),
     log,
-    h("form", { class: "composer", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, input, h("button", { type: "submit" }, "Send"))));
+    h("div", { class: "dock" }, chips,
+      h("div", { class: "tools" }, convBtn, speakChk, stopBtn),
+      h("form", { class: "composer", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, micBtn, input, h("button", { type: "submit", class: "send" }, T("Send"))))));
   if (window._prefill) { input.value = window._prefill; window._prefill = ""; input.focus(); }
-  if (!conv) add("assistant", ai ? "J.A.R.V.I.S. online. How can I help?" : "J.A.R.V.I.S. online in local mode. I can tell the time, calculate, keep notes and tasks, and check this PC. Say \"what can you do\" for the full list.", ai ? "" : "local assistant - rule-based, not AI");
+  if (!conv) add("assistant", LANG === "ar" ? (ai ? "جارفس جاهز. كيف أساعدك؟" : "جارفس يعمل بالوضع المحلي. أستطيع إخبارك بالوقت والحساب وحفظ الملاحظات والمهام وفحص هذا الجهاز. قل \"ماذا تستطيع أن تفعل\" للقائمة الكاملة.") : ai ? "J.A.R.V.I.S. online. How can I help?" : "J.A.R.V.I.S. online in local mode. I can tell the time, calculate, keep notes and tasks, and check this PC. Say \"what can you do\" for the full list.", ai ? "" : "local assistant - rule-based, not AI");
 }
 
 // ---------------------------------------------------------------- Voice settings

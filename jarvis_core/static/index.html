@@ -2,33 +2,39 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J.A.R.V.I.S. Control Center</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>J.A.R.V.I.S. Command Center</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div id="login" class="login">
   <form id="loginForm" class="panel login-box">
-    <div class="logo">J.A.R.V.I.S.</div>
-    <p class="muted">Enter the admin token (file <code>data/admin.token</code>).</p>
+    <div class="logo big">J.A.R.V.I.S.</div>
+    <p id="loginHint" class="muted">Enter the admin token (file <code>data/admin.token</code>).</p>
     <input id="tokenInput" type="password" autocomplete="off" placeholder="Admin token" required>
-    <button type="submit">Authenticate</button>
+    <button id="loginBtn" type="submit" class="primary">Authenticate</button>
     <p id="loginErr" class="err"></p>
   </form>
 </div>
-<div id="app" class="hidden">
-  <header>
-    <div class="logo">J.A.R.V.I.S.</div>
-    <nav id="nav"></nav>
-    <div class="hdr-right">
-      <span id="modeBadge" class="badge"></span>
-      <button id="haltBtn" class="danger"></button>
-      <button id="logoutBtn" class="ghost">Sign out</button>
+<div id="app" class="shell hidden">
+  <aside id="side" class="side">
+    <div class="brand"><span class="logo">J.A.R.V.I.S.</span><span id="modeBadge" class="badge js-badge"></span></div>
+    <nav id="nav" class="mainnav" aria-label="Main"></nav>
+    <div class="side-foot">
+      <button id="haltBtn" class="danger js-halt"></button>
+      <div class="row">
+        <button id="langBtn" class="ghost sm js-lang" aria-label="Language"></button>
+        <button id="logoutBtn" class="ghost sm js-logout">Sign out</button>
+      </div>
     </div>
-  </header>
-  <nav id="subnav" class="subnav hidden"></nav>
-  <main id="view"></main>
+  </aside>
+  <div class="content">
+    <div class="topbar"><span class="badge js-badge"></span><span class="grow"></span><button class="danger sm js-halt"></button><button class="ghost sm js-lang" aria-label="Language"></button><button class="ghost sm js-logout">Sign out</button></div>
+    <nav id="subnav" class="subnav hidden" aria-label="Section"></nav>
+    <main id="view"></main>
+  </div>
   <div id="toasts" class="toasts" aria-live="assertive"></div>
 </div>
 <script src="/app.js"></script>

@@ -96,6 +96,11 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 - Windows CI run 47491824312 (commit with fix): 190 passed / 3 skipped, including the real UNC admin-share test (`\\localhost\C$\...`). That test first FAILED (run 47491601139): SQLite cannot be opened in place on a network share, so external copies are now verified (SHA-256 + integrity_check) on a local temp copy.
 - NOT verified: a real NAS (tests use a temp dir as stand-in); the real UNC admin-share test runs only on Windows CI and skips if the share is unreachable. Config-restore does not restore keys by design. External copies are unencrypted (they contain memory text).
 
+## UI refresh (interim, before Slice 14)  (DONE, visual check only)
+- New dark Command Center shell: left sidebar (desktop) / bottom tab bar + top status bar (phones), pending-approvals count on the Approvals tab, chat-first Talk screen with compact orb, pinned composer (mic + text + send), chips row.
+- Arabic/English UI switch with real RTL (CSS logical properties). Translated: navigation, sections, login, Talk screen. NOT translated yet: the content of Reminders, Memory, Projects, Approvals, System and Settings tabs (still English).
+- Evidence: Playwright screenshots at 1280x800 and 390x780, English and Arabic, zero console errors; existing test that forbids innerHTML / inline style / inline script still passes; full suite 182 passed / 11 skipped locally. No automated visual-regression tests.
+
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 
