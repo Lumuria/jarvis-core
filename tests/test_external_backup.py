@@ -155,4 +155,5 @@ def test_windows_unc_admin_share(settings, tmp_path):
     app, c = mk(settings)
     assert setext(c, unc).status_code == 200
     b = c.post("/api/backups").json()
-    assert b["external"]["status"] == "ok" and c.post(f"/api/backups/external/{b['name']}/verify").json()["ok"]
+    assert b["external"]["status"] == "ok", b["external"]
+    assert c.post(f"/api/backups/external/{b['name']}/verify").json()["ok"]
