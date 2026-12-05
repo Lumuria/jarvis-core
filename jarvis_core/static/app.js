@@ -61,7 +61,8 @@ function pickVoice(lang) { const saved = PREF.get("voice_" + lang, ""), list = v
 
 // make text sound natural: no markdown symbols, links, emoji or memory ids
 function cleanForSpeech(t) {
-  return t.replace(/```[\s\S]*?```/g, " code block. ").replace(/https?:\/\/\S+/g, " link ").replace(/\(#\d+\)/g, "").replace(/#(\d+)/g, "$1")
+  const brand = isArabic(t) ? "جارفس" : "Jarvis";   // "J.A.R.V.I.S." would be spelled out letter by letter
+  return t.replace(/\bJ\.?\s?A\.?\s?R\.?\s?V\.?\s?I\.?\s?S\b\.?/gi, brand).replace(/```[\s\S]*?```/g, " code block. ").replace(/https?:\/\/\S+/g, " link ").replace(/\(#\d+\)/g, "").replace(/#(\d+)/g, "$1")
     .replace(/[*_`~>#|]/g, " ").replace(/^\s*[-•]\s+/gm, "").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/[\[\]]/g, "")
     .replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim();
 }
@@ -132,6 +133,21 @@ function listenOnce(lang, onInterim) {
 }
 const stopListening = () => { try { if (currentRec) currentRec.stop(); } catch (_) {} };
 const MIC_ERR = { "not-allowed": "Microphone is blocked. Click the lock icon in the address bar and allow the microphone.", "service-not-allowed": "Microphone is blocked. Allow it in the browser settings.", network: "Speech recognition needs an internet connection (the browser sends audio to its speech service).", "audio-capture": "No microphone was found.", unsupported: "Speech recognition is not supported in this browser. Use Chrome or Edge.", "start-failed": "Could not start the microphone." };
+
+// ---------------------------------------------------------------- Greeting (time of day + the owner's name)
+function greeting(lang) {
+  const hr = new Date().getHours(), part = hr < 12 ? "morning" : hr < 18 ? "afternoon" : "evening";
+  if (lang === "ar") return (part === "morning" ? "صباح الخير" : "مساء الخير") + " سيد " + PREF.get("name_ar", "محمود");
+  return "Good " + part + ", " + PREF.get("title", "Mr") + " " + PREF.get("name_en", "Mahmoud");
+}
+let greeted = false;
+function greetOnce(say) {
+  if (greeted) return; greeted = true;
+  const go = () => { if (PREF.get("speak", true)) say(); };
+  // browsers refuse to speak before the user has interacted with the page, so wait for the first click/key if needed
+  if (navigator.userActivation && navigator.userActivation.hasBeenActive) go();
+  else { const once = () => { document.removeEventListener("pointerdown", once); document.removeEventListener("keydown", once); go(); }; document.addEventListener("pointerdown", once); document.addEventListener("keydown", once); }
+}
 
 // ---------------------------------------------------------------- UI language (shell + Talk screen only; other tabs are still English)
 const I18N = {
@@ -340,7 +356,9 @@ async function talk() {
       h("div", { class: "tools" }, convBtn, speakChk, stopBtn),
       h("form", { class: "composer", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, micBtn, input, h("button", { type: "submit", class: "send" }, T("Send"))))));
   if (window._prefill) { input.value = window._prefill; window._prefill = ""; input.focus(); }
-  if (!conv) add("assistant", LANG === "ar" ? (ai ? "جارفس جاهز. كيف أساعدك؟" : "جارفس يعمل بالوضع المحلي. أستطيع إخبارك بالوقت والحساب وحفظ الملاحظات والمهام وفحص هذا الجهاز. قل \"ماذا تستطيع أن تفعل\" للقائمة الكاملة.") : ai ? "J.A.R.V.I.S. online. How can I help?" : "J.A.R.V.I.S. online in local mode. I can tell the time, calculate, keep notes and tasks, and check this PC. Say \"what can you do\" for the full list.", ai ? "" : "local assistant - rule-based, not AI");
+  const gl = LANG === "ar" || lang().startsWith("ar") ? "ar" : "en";
+  if (!conv) greetOnce(() => speak(greeting(gl) + (gl === "ar" ? ". جارفس جاهز." : ". Jarvis is online."), { onstart: () => setState("speaking") }).then(() => setState("idle")));
+  if (!conv) add("assistant", greeting(LANG === "ar" ? "ar" : "en") + ". " + (LANG === "ar" ? (ai ? "جارفس جاهز. كيف أساعدك؟" : "جارفس يعمل بالوضع المحلي. أستطيع إخبارك بالوقت والحساب وحفظ الملاحظات والمهام وفحص هذا الجهاز. قل \"ماذا تستطيع أن تفعل\" للقائمة الكاملة.") : ai ? "J.A.R.V.I.S. online. How can I help?" : "J.A.R.V.I.S. online in local mode. I can tell the time, calculate, keep notes and tasks, and check this PC. Say \"what can you do\" for the full list."), ai ? "" : "local assistant - rule-based, not AI");
 }
 
 // ---------------------------------------------------------------- Voice settings
@@ -368,6 +386,12 @@ async function voiceSettings() {
     h("div", { class: "panel" }, h("h3", {}, "Delivery"), slider("Speaking speed", "rate", 0.6, 1.4, 0.05, 1), slider("Pitch", "pitch", 0.6, 1.4, 0.05, 1), slider("Sound-effect volume", "sfxvol", 0, 1, 0.05, 0.5),
       h("div", { class: "row", style: "margin-top:12px" }, chk("Speak replies", "speak", true), chk("Sound effects", "sound", true))),
     h("div", { class: "panel" }, h("h3", {}, "Microphone"), h("p", { class: "muted" }, "Language JARVIS listens for. Speech recognition uses the browser's online service, so it needs internet."), mic),
+    h("div", { class: "panel" }, h("h3", {}, "How JARVIS greets you"),
+      h("p", { class: "muted" }, "Spoken when the Talk screen opens: \"Good morning / afternoon / evening, <title> <name>\"."),
+      h("div", { class: "row" }, h("select", { "aria-label": "Title", onchange: (e) => PREF.set("title", e.target.value) }, ...["Mr", "Mrs", "Ms", "Dr", "Sir"].map((t) => h("option", { selected: PREF.get("title", "Mr") === t }, t))),
+        h("div", { class: "grow" }, h("input", { value: PREF.get("name_en", "Mahmoud"), maxlength: "40", placeholder: "Your name (English)", oninput: (e) => PREF.set("name_en", e.target.value.trim()) })),
+        h("div", { class: "grow" }, h("input", { value: PREF.get("name_ar", "محمود"), maxlength: "40", dir: "rtl", placeholder: "اسمك بالعربي", oninput: (e) => PREF.set("name_ar", e.target.value.trim()) }))),
+      h("div", { class: "row" }, h("button", { onclick: async () => { out.textContent = (await speak(greeting("en") + ". Jarvis is online.")) || ""; } }, "Preview English"), h("button", { onclick: async () => { out.textContent = (await speak(greeting("ar") + ". جارفس جاهز.")) || ""; } }, "Preview Arabic"))),
     out));
   if (synth && !VOICES.length) setTimeout(() => { loadVoices(); if (tab === "Settings" && sub.Settings === "Voice") voiceSettings(); }, 700);
 }

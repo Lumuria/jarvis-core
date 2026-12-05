@@ -99,6 +99,8 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 ## UI refresh (interim, before Slice 14)  (DONE, visual check only)
 - New dark Command Center shell: left sidebar (desktop) / bottom tab bar + top status bar (phones), pending-approvals count on the Approvals tab, chat-first Talk screen with compact orb, pinned composer (mic + text + send), chips row.
 - Arabic/English UI switch with real RTL (CSS logical properties). Translated: navigation, sections, login, Talk screen. NOT translated yet: the content of Reminders, Memory, Projects, Approvals, System and Settings tabs (still English).
+- Greeting: on opening Talk, JARVIS says "Good morning/afternoon/evening, Mr Mahmoud" (Arabic: "صباح/مساء الخير سيد محمود"); title and names editable in Settings > Voice. Browsers block speech before the first click/key, so on a fresh page load it speaks at the first interaction. The name is now spoken as the word "Jarvis"/"جارفس", not spelled out as letters.
+- Greeting/pronunciation logic tested by running the real JS in Node (tests/test_greeting_js.py); spoken call verified in headless Chromium with a stubbed speechSynthesis. NOT verified: how it sounds with your actual Windows/Edge voices.
 - Evidence: Playwright screenshots at 1280x800 and 390x780, English and Arabic, zero console errors; existing test that forbids innerHTML / inline style / inline script still passes; full suite 182 passed / 11 skipped locally. No automated visual-regression tests.
 
 ## Not started (preserved for later slices)
