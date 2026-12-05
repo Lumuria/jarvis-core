@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS chunks(
   id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, vec TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_chunks_doc ON chunks(doc_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text);
+CREATE TABLE IF NOT EXISTS agent_runs(
+  id TEXT PRIMARY KEY, ts REAL NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL, mode TEXT, result TEXT,
+  steps TEXT, tokens_in INTEGER, tokens_out INTEGER, provider TEXT, model TEXT, project TEXT, chain_id TEXT);
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, conv_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts REAL NOT NULL, meta TEXT);
 CREATE INDEX IF NOT EXISTS ix_msg_conv ON messages(conv_id, id);

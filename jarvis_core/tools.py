@@ -93,6 +93,10 @@ class ToolExecutor:
         self.register(Tool("memory_search", "Search persistent memory.", 1, {"query": S()}, self._mem_search))
         self.register(Tool("memory_add", "Store a fact in persistent memory.", 1,
                            {"content": S(), "category": S(False), "project": S(False)}, self._mem_add))
+        self.register(Tool("docs_search", "Search the user's uploaded documents (returns passages).", 1, {"query": S()}, self._docs_search))
+        self.register(Tool("audit_recent", "Recent audit-log entries (read only; secrets are already redacted).", 1, {"limit": {"type": "integer", "required": False}}, self._audit_recent))
+        self.register(Tool("task_list", "List open tasks.", 1, {"project": S(False)}, self._task_list))
+        self.register(Tool("task_add", "Add a task to a project.", 1, {"title": S(), "project": S(False)}, self._task_add))
         self.register(Tool("fs_write", "Create/overwrite a file in the sandbox (existing file is backed up).", 2,
                            {"path": S(), "content": S(), "overwrite": {"type": "boolean", "required": False}}, self._fs_write))
         self.register(Tool("fs_delete", "Delete a sandbox file (moved to trash, recoverable).", 3, {"path": S()}, self._fs_delete))
@@ -261,6 +265,26 @@ class ToolExecutor:
 
     def _mem_search(self, a):
         return [{"id": m["id"], "category": m["category"], "content": m["content"]} for m in self.memory.search(a["query"], limit=10)]
+
+    def _docs_search(self, a):
+        return [{"document": h["document"], "part": h["chunk"] + 1, "text": h["text"][:600]} for h in self.memory.docs.search(a["query"], 4)]
+
+    def _audit_recent(self, a):
+        return [{"ts": r["ts"], "actor": r["actor"], "action": r["action"], "ok": bool(r["ok"])} for r in self.audit.list(max(1, min(int(a.get("limit", 30)), 100)))]
+
+    def _task_list(self, a):
+        q, p = "SELECT id,project,title,status,priority,due FROM tasks WHERE status!='done'", []
+        if a.get("project"):
+            q += " AND project=?"; p.append(a["project"])
+        return self.db.query(q + " ORDER BY priority, id LIMIT 50", p)
+
+    def _task_add(self, a):
+        proj = (a.get("project") or "Inbox")[:80]
+        if not self.db.one("SELECT 1 FROM projects WHERE name=?", (proj,)):
+            self.db.execute("INSERT INTO projects(name,description,created) VALUES(?,?,?)", (proj, "", time.time()))
+        now = time.time()
+        cur = self.db.execute("INSERT INTO tasks(project,title,status,priority,created,updated) VALUES(?,?,?,?,?,?)", (proj, a["title"][:200], "todo", 2, now, now))
+        return {"id": cur.lastrowid, "project": proj}
 
     def _mem_add(self, a):
         return self.memory.add(a["content"], a.get("category", "general"), a.get("project"), actor="tool")

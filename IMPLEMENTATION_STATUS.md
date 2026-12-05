@@ -110,6 +110,13 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 - Tests: tests/test_retrieval.py (11) incl. real .docx (python-docx) and a real minimal PDF; `test_known_limits` pins what it does NOT do: no synonym matching ("automobile" vs "vehicle"), no Arabic<->English matching.
 - NOT done / not verified: neural embeddings (needs a model or a provider key - left for the keys phase), OCR for scanned PDFs, performance at very large corpora (vectors are compared in Python; fine for thousands of chunks, untested beyond that), PyInstaller exe with pypdf/docx not run-tested (build flags added).
 
+## Slice 9 - Specialised agents  (DONE for the framework; never run against a real model)
+- 7 agents + fallback: Researcher, Planner, Coder, IT Admin, Security Reviewer, Secretary, Analyst, General. Each has a role prompt, a HARD tool whitelist (enforced in code; a disallowed tool is refused, audited as `agent.tool_denied`, never executed or even queued for approval), a step limit, and keyword routing (EN + AR, deterministic, no AI).
+- Existing approval levels still apply on top: Coder's `fs_write` stops at `waiting_approval`; no agent has the L3 `fs_delete`. Agents cannot start agents. Orchestrated chains of up to 4 agents pass output forward as untrusted data and stop at the first non-completed step.
+- No AI provider connected: only Researcher, IT Admin, Security Reviewer run (local search / real system_info / audit-chain check), labelled "no AI"; the others return `needs_ai` and do nothing. The stop switch halts runs. Billing guard applies (agents use the same router).
+- New read-only tools: docs_search, audit_recent, task_list, task_add. Run history in `agent_runs` (persisted, redacted, in backups). API: /api/agents, /api/agents/run, /api/agents/runs[/id]. UI: Agents tab (EN/AR).
+- Tests: tests/test_agents.py (12) - scripted model = SIMULATED LLM; routing, whitelist, approval, step limit, halt, secrets, persistence, chains, billing guard are the real code. NOT verified: behaviour with a real model (tool-call formatting, quality of results).
+
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 

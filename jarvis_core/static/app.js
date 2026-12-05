@@ -176,6 +176,10 @@ const I18N = {
     "already added.": "مضاف مسبقاً.",
     "parts indexed": "جزءاً تمت فهرسته",
     "secret-looking strings were removed": "نصوص تشبه الأسرار تمت إزالتها",
+    Agents: "الوكلاء", "Describe the task for the agents...": "اكتب المهمة للوكلاء...", "Auto (route by keywords)": "تلقائي (حسب الكلمات)", "no AI (local mode)": "بدون AI (وضع محلي)", "chosen by keywords": "اختير بالكلمات",
+    "Tools used:": "الأدوات المستخدمة:", "Working...": "جارٍ العمل...", "Run an agent": "تشغيل وكيل", Run: "تشغيل", "Tools:": "الأدوات:", "works without AI": "يعمل بدون AI", "needs AI": "يحتاج AI", "Recent runs": "آخر التشغيلات", "No runs yet.": "لا تشغيلات بعد.",
+    "Agents can only use their own tools; writes still need your approval. Without a connected AI only the agents marked local can work.": "كل وكيل يستخدم أدواته فقط، والكتابة تحتاج موافقتك. بدون AI متصل يعمل فقط الوكلاء المعلّمون كمحليين.",
+    When: "الوقت", Agent: "الوكيل", Status: "الحالة", Task: "المهمة",
     Talk: "محادثة", Reminders: "تذكيرات", Memory: "الذاكرة", Projects: "المشاريع", Approvals: "الموافقات", System: "النظام", Settings: "الإعدادات",
     Overview: "نظرة عامة", Backups: "النسخ الاحتياطي", "Activity log": "سجل النشاط", Memories: "الذكريات", "Documents & search": "المستندات والبحث", "Usage & cost": "الاستخدام والتكلفة", Roadmap: "خارطة الطريق", "AI providers": "مزودو الذكاء", Voice: "الصوت",
     "Sign out": "تسجيل الخروج", "Stop tools": "إيقاف الأدوات", "Resume tools": "استئناف الأدوات", "AI connected": "الذكاء متصل", "Local assistant (no AI)": "مساعد محلي (بدون ذكاء)",
@@ -198,14 +202,14 @@ function applyLang() {
 function toggleLang() { LANG = LANG === "ar" ? "en" : "ar"; PREF.set("ui", LANG); applyLang(); if (TOKEN) boot(); }
 
 // ---------------------------------------------------------------- App shell
-const NAV = { Talk: talk, Reminders: reminders, Projects: projects, Approvals: tools };
+const NAV = { Talk: talk, Reminders: reminders, Agents: agentsTab, Projects: projects, Approvals: tools };
 const SUB = {
   Memory: [["Memories", memory], ["Documents & search", documents]],
   System: [["Overview", cc], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
   Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
 };
-const TABS = ["Talk", "Reminders", "Memory", "Projects", "Approvals", "System", "Settings"];
-const ICON = { Talk: "💬", Reminders: "⏰", Memory: "🧠", Projects: "📁", Approvals: "✅", System: "🖥", Settings: "⚙" };
+const TABS = ["Talk", "Reminders", "Memory", "Agents", "Projects", "Approvals", "System", "Settings"];
+const ICON = { Talk: "💬", Reminders: "⏰", Memory: "🧠", Agents: "🤖", Projects: "📁", Approvals: "✅", System: "🖥", Settings: "⚙" };
 let pendingCount = 0;
 let tab = "Talk", conv = null, timer = null, leave = null;
 const sub = { System: "Overview", Settings: "AI providers", Memory: "Memories" };
@@ -555,6 +559,25 @@ async function backups() {
 }
 
 // ---------------------------------------------------------------- Memory
+// ---------------------------------------------------------------- Agents
+async function agentsTab() {
+  const [cat, runs] = await Promise.all([api("/agents"), api("/agents/runs?limit=20")]);
+  const task = h("textarea", { placeholder: T("Describe the task for the agents..."), dir: "auto" }), pick = h("select", {}, h("option", { value: "" }, T("Auto (route by keywords)")), ...cat.map((a) => h("option", { value: a.id }, LANG === "ar" && a.name_ar ? a.name_ar : a.name)));
+  const out = h("div"), msg = h("p", { class: "muted" });
+  const show = (r) => out.replaceChildren(h("div", { class: "panel " + (r.status === "completed" ? "" : "pending") },
+    h("div", { class: "bmeta" }, r.agent + " - " + r.status + (r.mode === "no_ai" ? " - " + T("no AI (local mode)") : "") + (r.routed_by === "keywords" ? " - " + T("chosen by keywords") : "")),
+    h("div", { class: "btext", dir: "auto" }, r.result || ""), r.steps && r.steps.length ? h("div", { class: "bmeta" }, T("Tools used:") + " " + r.steps.map((x) => x.tool + ":" + x.status).join(", ")) : null,
+    r.pending_approvals && r.pending_approvals.length ? h("button", { class: "sm", onclick: () => go("Approvals") }, T("Review")) : null));
+  const go_ = async () => { if (!task.value.trim()) return; msg.textContent = T("Working..."); try { show(await api("/agents/run", { method: "POST", body: { task: task.value, agent: pick.value || null } })); msg.textContent = ""; } catch (e) { msg.className = "err"; msg.textContent = e.message; } };
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel tip" }, h("h3", {}, T("Run an agent")), task, h("div", { class: "row" }, pick, h("button", { onclick: go_ }, T("Run"))), msg, out,
+      h("p", { class: "muted" }, T("Agents can only use their own tools; writes still need your approval. Without a connected AI only the agents marked local can work."))),
+    h("div", { class: "grid g2" }, ...cat.map((a) => h("div", { class: "panel" }, h("h3", {}, LANG === "ar" && a.name_ar ? a.name_ar : a.name), h("p", {}, a.description),
+      h("p", { class: "bmeta" }, T("Tools:") + " " + a.tools.join(", ")), a.works_without_ai ? badge("live", T("works without AI")) : badge("partial", T("needs AI"))))),
+    h("div", { class: "panel" }, h("h3", {}, T("Recent runs")), runs.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["When", "Agent", "Status", "Task"].map((x) => h("th", {}, T(x))))),
+      h("tbody", {}, ...runs.map((r) => h("tr", {}, h("td", {}, fmtTs(r.ts)), h("td", {}, r.agent), h("td", {}, r.status), h("td", { class: "wrap" }, r.task.slice(0, 120)))))) : h("p", { class: "muted" }, T("No runs yet.")))));
+}
+
 // ---------------------------------------------------------------- Documents (upload + search)
 async function documents() {
   const [list] = await Promise.all([api("/documents")]);

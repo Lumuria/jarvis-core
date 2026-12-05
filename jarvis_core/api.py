@@ -17,6 +17,7 @@ from .brain import Brain
 from .config import PROVIDERS, Settings, parse_models
 from .local_brain import LocalAssistant
 from .db import Database
+from .agents import AGENTS, AgentRunner
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
 from .scheduler import Scheduler, WindowsToast, get_tz, parse_when
@@ -98,6 +99,13 @@ class DocIn(BaseModel):
     project: str | None = Field(None, max_length=80)
 
 
+class AgentRunIn(BaseModel):
+    task: str = Field(..., min_length=1, max_length=4000)
+    agent: str | None = Field(None, max_length=40)
+    chain: list[str] | None = Field(None, max_length=4)
+    project: str | None = Field(None, max_length=80)
+
+
 class RestoreIn(BaseModel):
     confirm: str = ""
 
@@ -144,6 +152,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.backups = BackupManager(s, app.db, app.audit)
     app.local = LocalAssistant(app.db, app.memory, app.executor, app.audit, s)
     app.local.scheduler = app.scheduler
+    app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     limiter = Limiter()
     app.audit.log("system", "system.start", {"providers": [n for n, p in app.router_.providers.items() if p.available()]})
@@ -272,6 +281,36 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             raise HTTPException(404, str(e))
         for n in r["providers"]:
             _apply_live(n)
+        return r
+
+    # ---- agents
+    @app.get("/api/agents", dependencies=A)
+    def agents_list():
+        return [{"id": a.id, "name": a.name, "name_ar": a.ar, "description": a.description, "tools": sorted(a.tools), "max_steps": a.max_steps,
+                 "works_without_ai": bool(a.offline)} for a in AGENTS.values()]
+
+    @app.post("/api/agents/run", dependencies=A)
+    async def agents_run(b: AgentRunIn):
+        try:
+            if b.chain:
+                if any(x not in AGENTS for x in b.chain):
+                    raise HTTPException(404, "unknown agent in chain")
+                return await app.agents.run_chain(b.task, b.chain, b.project)
+            return await app.agents.run(b.task, b.agent, b.project)
+        except KeyError:
+            raise HTTPException(404, "unknown agent")
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/agents/runs", dependencies=A)
+    def agents_runs(limit: int = Query(50, ge=1, le=200)):
+        return app.agents.list_runs(limit)
+
+    @app.get("/api/agents/runs/{rid}", dependencies=A)
+    def agents_run_get(rid: str):
+        r = app.agents.get_run(rid)
+        if not r:
+            raise HTTPException(404, "no such run")
         return r
 
     # ---- documents + unified search

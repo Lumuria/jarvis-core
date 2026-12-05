@@ -22,6 +22,8 @@ def probe(app) -> list[dict]:
             f"SQLite+FTS5 keyword search, versioning, dedupe, secret refusal; {app.memory.stats()['total']} items. Keyword + hybrid n-gram search (not neural embeddings).", 1)
     except Exception as e:
         add("memory", "Persistent memory", "partial", f"probe failed: {type(e).__name__}", 1)
+    add("agents", "Specialised agents", "partial",
+        "7 role agents with enforced tool whitelists, step limits, approval gates and run history. Without an AI provider only Researcher, IT Admin and Security Reviewer work (locally, labelled 'no AI'); the rest report needs_ai. Never run against a real model yet.", 9)
     v = app.audit.verify()
     add("audit", "Tamper-evident audit log", "operational" if v["ok"] else "partial",
         f"hash chain verified over {v['checked']} entries" if v["ok"] else f"chain broken at seq {v['broken_at_seq']}", 1)
