@@ -141,3 +141,18 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 ## Known issues
 - Admin token is not encrypted; SQLite database and backups are not encrypted (no keys inside).
 - Rate limits/free quotas of providers are not tracked per provider (only reactive cooldown).
+
+## Slice 12 - n8n + official WhatsApp Business (Meta Cloud API)
+
+**Implemented (jarvis_core/integrations.py, routes in api.py, Settings > Integrations tab, bilingual)**
+- n8n outbound: events alert / recovery / reminder / approval_pending / test via a persistent outbox, HMAC-SHA256 over `<timestamp>.<body>` (headers X-Jarvis-Timestamp / X-Jarvis-Signature), retries at 1s/5s/25s then `failed`.
+- n8n inbound `/hooks/n8n`: signature + 5-minute window + nonce replay table, 200 KB cap, rate limit; actions limited to notify / remember / task_add / chat. `chat` cannot approve or execute (approvals stay pending). Unknown actions (approve, run_tool...) rejected.
+- WhatsApp: GET verify handshake, POST with X-Hub-Signature-256 (app secret), owner-number allow-list (others ignored + audited), dedupe by message id, text only, approvals never over WhatsApp, replies inside the 24 h window are free; JARVIS-initiated messages blocked unless allow_paid env AND billing_mode=paid_allowed.
+- Secrets (n8n_secret, wa_token, wa_app_secret, wa_verify_token) live only in the credential store (DPAPI on Windows); write-only API; never in config file, audit, log, status.
+- URL validation: http(s) only, no credentials, link-local/unspecified/metadata hosts refused (bug found by tests: the check was being swallowed by `except ValueError`; fixed).
+- State is honest: `connected` only after a real successful send (and webhook verification for WhatsApp).
+
+**Tests (Linux, this run): tests/test_integrations.py 19 passed; full suite 266 passed / 14 skipped; ASCII-locale run also green after making test_greeting_js pass the script as a file.**
+- REAL: HMAC/replay/allow-list/dedupe logic, real local HTTP server receiving signed outbound n8n events incl. retry/backoff, real monitor alert -> event.
+- SIMULATED: Meta Graph API (httpx.MockTransport).
+- **NOT VERIFIED: any real Meta WhatsApp account/number, any real n8n instance, public HTTPS tunnel.** Needs the user's own Meta app + tunnel (see final documentation).

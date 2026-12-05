@@ -24,6 +24,9 @@ def probe(app) -> list[dict]:
         add("memory", "Persistent memory", "partial", f"probe failed: {type(e).__name__}", 1)
     add("agents", "Specialised agents", "partial",
         "7 role agents with enforced tool whitelists, step limits, approval gates and run history. Without an AI provider only Researcher, IT Admin and Security Reviewer work (locally, labelled 'no AI'); the rest report needs_ai. Never run against a real model yet.", 9)
+    ig = app.integrations.status()
+    add("integrations", "n8n + WhatsApp Business (official Cloud API)", "partial" if "connected" not in (ig["n8n"]["state"], ig["whatsapp"]["state"]) else "operational",
+        f"n8n: {ig['n8n']['state']}; WhatsApp: {ig['whatsapp']['state']}. Signed webhooks, sender allow-list, no approvals over WhatsApp, JARVIS-initiated WhatsApp blocked in free-only mode. Needs a public HTTPS URL for Meta; never verified against Meta's or n8n's real services.", 12)
     mo = app.monitor.overview()
     add("it_monitoring", "IT monitoring (this PC + TCP/HTTP checks)", "operational" if mo["running"] else "partial",
         f"{len(mo['checks'])} checks, {len(mo['active_alerts'])} active alerts; host CPU/memory/disk thresholds; alerts only on state changes. "

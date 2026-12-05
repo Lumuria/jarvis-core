@@ -180,6 +180,13 @@ const I18N = {
     "Tools used:": "الأدوات المستخدمة:", "Working...": "جارٍ العمل...", "Run an agent": "تشغيل وكيل", Run: "تشغيل", "Tools:": "الأدوات:", "works without AI": "يعمل بدون AI", "needs AI": "يحتاج AI", "Recent runs": "آخر التشغيلات", "No runs yet.": "لا تشغيلات بعد.",
     "Agents can only use their own tools; writes still need your approval. Without a connected AI only the agents marked local can work.": "كل وكيل يستخدم أدواته فقط، والكتابة تحتاج موافقتك. بدون AI متصل يعمل فقط الوكلاء المعلّمون كمحليين.",
     When: "الوقت", Agent: "الوكيل", Status: "الحالة", Task: "المهمة",
+    "Integrations": "التكاملات", "Connected": "متصل", "Configured, not yet proven": "مضبوط، لم يثبت بعد", "Not configured": "غير مضبوط",
+    "Access token": "رمز الوصول", "App secret": "سر التطبيق", "Verify token (you choose it)": "رمز التحقق (تختاره أنت)", "paste here - stored encrypted, never shown again": "الصق هنا - يُخزَّن مشفراً ولا يُعرض ثانية",
+    "Regenerate secret": "إعادة توليد السر", "Generate secret": "توليد سر", "n8n webhook URL (outbound)": "رابط n8n (صادر)", "Enabled": "مفعّل", "Send test": "إرسال تجربة",
+    "Copy this secret into n8n NOW - it is shown only once:": "انسخ هذا السر إلى n8n الآن - يظهر مرة واحدة فقط:", "Test succeeded.": "نجحت التجربة.", "Test failed: ": "فشلت التجربة: ", "Missing: ": "ناقص: ",
+    "Integration log": "سجل التكاملات", "Approvals are never possible over WhatsApp - they stay in the dashboard.": "لا يمكن الموافقة على أي إجراء عبر واتساب - تبقى في لوحة التحكم.",
+    "JARVIS signs every message (HMAC-SHA256). n8n can only notify, remember, add tasks or chat - never approve or run tools.": "جارفس يوقّع كل رسالة (HMAC-SHA256). n8n يستطيع فقط الإشعار والتذكر وإضافة مهام والمحادثة - لا الموافقة ولا تشغيل الأدوات.",
+    "Your number(s), comma-separated": "رقمك/أرقامك مفصولة بفاصلة", "Forward alerts to WhatsApp (only inside the free 24 h window)": "إرسال التنبيهات إلى واتساب (ضمن نافذة الـ24 ساعة المجانية فقط)",
     "Computer control": "التحكم بالجهاز", "Allowed apps": "التطبيقات المسموحة", "Turn off": "إيقاف", "Turn on...": "تشغيل...", Add: "إضافة", "None.": "لا يوجد.", "Deliberately not implemented": "غير منفّذ عمداً",
     "name, e.g. vscode": "الاسم مثلاً vscode", "Running apps JARVIS launched": "التطبيقات التي شغّلها جارفس",
     "ON - every action is shown in Approvals and waits for your approval.": "مفعّل - كل إجراء يظهر في الموافقات وينتظر موافقتك.",
@@ -217,7 +224,7 @@ const NAV = { Talk: talk, Reminders: reminders, Agents: agentsTab, Projects: pro
 const SUB = {
   Memory: [["Memories", memory], ["Documents & search", documents]],
   System: [["Overview", cc], ["Monitoring", monitoring], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
-  Settings: [["AI providers", providersTab], ["Voice", voiceSettings], ["Computer control", computerTab]],
+  Settings: [["AI providers", providersTab], ["Voice", voiceSettings], ["Computer control", computerTab], ["Integrations", integrationsTab]],
 };
 const TABS = ["Talk", "Reminders", "Memory", "Agents", "Projects", "Approvals", "System", "Settings"];
 const ICON = { Talk: "💬", Reminders: "⏰", Memory: "🧠", Agents: "🤖", Projects: "📁", Approvals: "✅", System: "🖥", Settings: "⚙" };
@@ -593,6 +600,52 @@ async function computerTab() {
       h("div", { class: "row" }, h("div", { class: "grow" }, nm), h("div", { class: "grow" }, path), h("button", { onclick: addApp }, T("Add")))),
     h("div", { class: "panel" }, h("h3", {}, T("Running apps JARVIS launched")), st.launched.length ? h("p", {}, st.launched.map((x) => x.app + " (pid " + x.pid + ")").join(", ")) : h("p", { class: "muted" }, T("None."))),
     h("div", { class: "panel" }, h("h3", {}, T("Deliberately not implemented")), h("p", { class: "muted" }, st.not_implemented_by_design.join(" - ")))));
+}
+
+// ---------------------------------------------------------------- Integrations (n8n + WhatsApp Business)
+async function integrationsTab() {
+  const st = await api("/integrations"), msg = h("p", { class: "muted" });
+  const fail = (e) => { msg.className = "err"; msg.textContent = e.message; };
+  const ok = (t) => { msg.className = "muted"; msg.textContent = t; };
+  const stBadge = (x) => badge(x === "connected" ? "live" : x === "configured_untested" ? "planned" : "offline", T(x === "connected" ? "Connected" : x === "configured_untested" ? "Configured, not yet proven" : "Not configured"));
+  const secretBox = (name, label) => {
+    const inp = h("input", { type: "password", autocomplete: "off", placeholder: T("paste here - stored encrypted, never shown again"), "aria-label": label });
+    return h("div", { class: "row" }, h("span", { class: "grow" }, label), h("div", { class: "grow" }, inp),
+      h("button", { class: "sm", onclick: async () => { try { await api("/integrations/secrets/" + name, { method: "PUT", body: { value: inp.value.trim() } }); inp.value = ""; integrationsTab(); } catch (e) { fail(e); } } }, T("Save")));
+  };
+  const n8 = st.n8n, wa = st.whatsapp;
+  const url = h("input", { value: n8.out_url || "", placeholder: "http://localhost:5678/webhook/jarvis", dir: "ltr" });
+  const evs = ["alert", "recovery", "reminder", "approval_pending", "test"].map((e) => { const c = h("input", { type: "checkbox" }); c.checked = (n8.events || []).includes(e); return [e, c]; });
+  const en8 = h("input", { type: "checkbox" }); en8.checked = !!n8.enabled;
+  const saveN8 = async () => { try { await api("/integrations/n8n", { method: "PUT", body: { out_url: url.value.trim(), enabled: en8.checked, events: evs.filter(([, c]) => c.checked).map(([e]) => e) } }); integrationsTab(); } catch (e) { fail(e); } };
+  const gen = async () => { try { const r = await api("/integrations/n8n/generate-secret", { method: "POST" }); alert(T("Copy this secret into n8n NOW - it is shown only once:") + "\n\n" + r.secret); integrationsTab(); } catch (e) { fail(e); } };
+  const pid = h("input", { value: wa.phone_number_id || "", placeholder: "109876543210", dir: "ltr" });
+  const nums = h("input", { placeholder: "+963912345678", dir: "ltr" });
+  const enw = h("input", { type: "checkbox" }); enw.checked = !!wa.enabled;
+  const fwd = h("input", { type: "checkbox" }); fwd.checked = !!wa.forward_alerts;
+  const saveWa = async () => { try { await api("/integrations/whatsapp", { method: "PUT", body: { phone_number_id: pid.value.trim(), owner_numbers: nums.value.split(/[,\s]+/).filter(Boolean), enabled: enw.checked, forward_alerts: fwd.checked } }); integrationsTab(); } catch (e) { fail(e); } };
+  const test = (path) => async () => { try { const r = await api(path, { method: "POST" }); ok(r.ok ? T("Test succeeded.") : T("Test failed: ") + (r.detail || "")); integrationsTab(); } catch (e) { fail(e); } };
+  const log = await api("/integrations/log");
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel tip" }, h("p", {}, T(st.note)), h("p", { class: "muted" }, T(st.billing))),
+    h("div", { class: "panel" }, h("h3", {}, "n8n ", stBadge(n8.state)),
+      h("p", { class: "muted" }, T("JARVIS signs every message (HMAC-SHA256). n8n can only notify, remember, add tasks or chat - never approve or run tools.")),
+      h("p", {}, "POST → ", h("code", { dir: "ltr" }, st.public_urls.n8n_inbound)),
+      h("div", { class: "row" }, h("button", { onclick: gen }, n8.secret_set ? T("Regenerate secret") : T("Generate secret"))),
+      h("label", { class: "row" }, h("span", { class: "grow" }, T("n8n webhook URL (outbound)")), h("div", { class: "grow" }, url)),
+      h("div", { class: "row" }, ...evs.map(([e, c]) => h("label", { class: "row" }, c, e))),
+      h("label", { class: "row" }, en8, T("Enabled")), h("div", { class: "row" }, h("button", { onclick: saveN8 }, T("Save")), h("button", { class: "ghost", onclick: test("/integrations/n8n/test") }, T("Send test")))),
+    h("div", { class: "panel" }, h("h3", {}, "WhatsApp Business (Meta Cloud API) ", stBadge(wa.state)),
+      h("p", { class: "muted" }, T("Approvals are never possible over WhatsApp - they stay in the dashboard.")),
+      h("p", {}, "Webhook → ", h("code", { dir: "ltr" }, st.public_urls.whatsapp_webhook)),
+      secretBox("wa_token", T("Access token")), secretBox("wa_app_secret", T("App secret")), secretBox("wa_verify_token", T("Verify token (you choose it)")),
+      wa.missing_secrets.length ? h("p", { class: "err" }, T("Missing: ") + wa.missing_secrets.join(", ")) : null,
+      h("label", { class: "row" }, h("span", { class: "grow" }, "Phone number ID"), h("div", { class: "grow" }, pid)),
+      h("label", { class: "row" }, h("span", { class: "grow" }, T("Your number(s), comma-separated") + (wa.owner_numbers.length ? " (" + wa.owner_numbers.join(", ") + ")" : "")), h("div", { class: "grow" }, nums)),
+      h("label", { class: "row" }, enw, T("Enabled")), h("label", { class: "row" }, fwd, T("Forward alerts to WhatsApp (only inside the free 24 h window)")),
+      h("div", { class: "row" }, h("button", { onclick: saveWa }, T("Save")), h("button", { class: "ghost", onclick: test("/integrations/whatsapp/test") }, T("Send test")))),
+    h("div", { class: "panel" }, h("h3", {}, T("Integration log")), log.length ? h("table", {}, h("tbody", {}, ...log.slice(0, 30).map((l) => h("tr", {}, h("td", {}, l.channel + " " + l.direction), h("td", {}, l.event), h("td", {}, l.ok ? "ok" : "fail"), h("td", { class: "wrap" }, l.detail))))) : h("p", { class: "muted" }, T("None."))),
+    msg));
 }
 
 // ---------------------------------------------------------------- IT monitoring

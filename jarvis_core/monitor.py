@@ -185,6 +185,8 @@ class Monitor:
             delivery += f"; windows-toast: {'ok' if ok else 'failed (' + d + ')'}"
         self.db.execute("INSERT INTO notifications(ts,kind,title,body,reminder_id,delivery) VALUES(?,?,?,?,NULL,?)", (now, kind, title, body[:300], delivery))
         self.audit.log("system", f"monitor.{kind}", {"key": key, "title": title}, ok=(kind == "recovery"))
+        if getattr(self.scheduler, "hook", None):
+            self.scheduler.hook(kind, title, body)
 
     # ------------------------------------------------------------------ running
     def run_check(self, cid: int, now: float | None = None) -> dict:

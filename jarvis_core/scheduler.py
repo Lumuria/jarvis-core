@@ -150,6 +150,8 @@ class WindowsToast:
 
 
 class Scheduler:
+    hook = None      # optional callable(kind, title, body) for integrations; must never raise
+
     def __init__(self, db, audit, notifier=None, clock=time.time, interval_s: float = 5.0):
         self.db, self.audit, self.notifier, self.clock, self.interval_s = db, audit, notifier, clock, interval_s
         with db.lock:
@@ -250,6 +252,8 @@ class Scheduler:
             cur = self.db.execute("INSERT INTO notifications(ts,kind,title,body,reminder_id,delivery) VALUES(?,?,?,?,?,?)",
                                   (now, "reminder_missed" if missed else "reminder", r["title"], body, r["id"], delivery))
             self.audit.log("system", "reminder.fired", {"id": r["id"], "missed": missed, "notification": cur.lastrowid})
+            if self.hook:
+                self.hook("reminder_missed" if missed else "reminder", r["title"], body)
             fired.append({**r, "missed": missed})
         return fired
 

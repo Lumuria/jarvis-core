@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS monitor_results(
 CREATE INDEX IF NOT EXISTS ix_mres ON monitor_results(check_id, id);
 CREATE TABLE IF NOT EXISTS monitor_alerts(key TEXT PRIMARY KEY, active INTEGER NOT NULL, since REAL NOT NULL, last_alert REAL NOT NULL, detail TEXT);
 CREATE TABLE IF NOT EXISTS monitor_host(id INTEGER PRIMARY KEY, ts REAL NOT NULL, cpu_pct REAL, mem_pct REAL, disk_free_pct REAL);
+CREATE TABLE IF NOT EXISTS integration_log(id INTEGER PRIMARY KEY, ts REAL NOT NULL, channel TEXT NOT NULL, direction TEXT NOT NULL, event TEXT, ok INTEGER NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS integration_outbox(id INTEGER PRIMARY KEY, ts REAL NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL, status TEXT NOT NULL, next_try REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS integration_nonces(nonce TEXT PRIMARY KEY, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS wa_seen(msg_id TEXT PRIMARY KEY, sender TEXT NOT NULL, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, conv_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts REAL NOT NULL, meta TEXT);
 CREATE INDEX IF NOT EXISTS ix_msg_conv ON messages(conv_id, id);

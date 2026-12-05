@@ -6,8 +6,8 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ from .local_brain import LocalAssistant
 from .db import Database
 from .agents import AGENTS, AgentRunner
 from .computer import ComputerControl
+from .integrations import SECRETS as INTEG_SECRETS, MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
@@ -130,6 +131,23 @@ class CheckIn(BaseModel):
     verify_tls: bool = True
 
 
+class N8nIn(BaseModel):
+    out_url: str = Field("", max_length=500)
+    enabled: bool = False
+    events: list[str] = Field(default_factory=lambda: ["alert", "recovery"], max_length=10)
+
+
+class WaIn(BaseModel):
+    phone_number_id: str = Field("", max_length=25)
+    owner_numbers: list[str] = Field(default_factory=list, max_length=5)
+    enabled: bool = False
+    forward_alerts: bool = False
+
+
+class SecretIn(BaseModel):
+    value: str = Field(..., min_length=1, max_length=1000)
+
+
 class RestoreIn(BaseModel):
     confirm: str = ""
 
@@ -181,6 +199,9 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.computer = ComputerControl(s, app.audit, app.executor)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
+    app.integrations = Integrations(s, app.db, app.audit, app.brain)
+    app.scheduler.hook = app.integrations.on_notification
+    app.executor.hook = app.integrations.on_notification
     limiter = Limiter()
     app.audit.log("system", "system.start", {"providers": [n for n, p in app.router_.providers.items() if p.available()]})
 
@@ -309,6 +330,96 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         for n in r["providers"]:
             _apply_live(n)
         return r
+
+    # ---- integrations: PUBLIC signed webhooks (no bearer token - protected by HMAC signatures, rate limit and size cap)
+    def _public_guard(request: Request):
+        ip = request.client.host if request.client else "?"
+        if not limiter.check(("hook", ip), 120):
+            raise HTTPException(429, "rate limit exceeded")
+
+    @app.get("/webhook/whatsapp")
+    def wa_verify(request: Request, mode: str = Query("", alias="hub.mode"), token: str = Query("", alias="hub.verify_token"), challenge: str = Query("", alias="hub.challenge")):
+        _public_guard(request)
+        try:
+            return PlainTextResponse(app.integrations.wa_verify(mode, token, challenge[:200]))
+        except IntegrationError:
+            raise HTTPException(403, "forbidden")
+
+    @app.post("/webhook/whatsapp")
+    async def wa_receive(request: Request, bg: BackgroundTasks):
+        _public_guard(request)
+        body = await request.body()
+        if len(body) > MAX_BODY:
+            raise HTTPException(413, "too large")
+        try:
+            app.integrations.wa_check_signature(body, request.headers.get("x-hub-signature-256", ""))
+            payload = json.loads(body)
+        except (IntegrationError, ValueError):
+            raise HTTPException(403, "forbidden")
+        bg.add_task(app.integrations.wa_process, payload)
+        return {"ok": True}
+
+    @app.post("/hooks/n8n")
+    async def n8n_in(request: Request):
+        _public_guard(request)
+        body = await request.body()
+        if len(body) > MAX_BODY:
+            raise HTTPException(413, "too large")
+        try:
+            return await app.integrations.handle_n8n(body, request.headers.get("x-jarvis-timestamp", ""), request.headers.get("x-jarvis-signature", ""))
+        except IntegrationError as e:
+            raise HTTPException(403 if "signature" in str(e) or "timestamp" in str(e) or "replayed" in str(e) or "not configured" in str(e) else 422, "rejected: " + str(e)[:100])
+
+    # ---- integrations: admin
+    @app.get("/api/integrations", dependencies=A)
+    def integ_get():
+        return app.integrations.status()
+
+    @app.get("/api/integrations/log", dependencies=A)
+    def integ_log():
+        return app.integrations.log(50)
+
+    @app.put("/api/integrations/n8n", dependencies=A)
+    def integ_n8n(b: N8nIn):
+        try:
+            app.integrations.set_n8n(b.out_url.strip(), b.enabled, b.events)
+        except IntegrationError as e:
+            raise HTTPException(422, str(e))
+        return app.integrations.status()
+
+    @app.put("/api/integrations/whatsapp", dependencies=A)
+    def integ_wa(b: WaIn):
+        try:
+            app.integrations.set_whatsapp(b.phone_number_id.strip(), b.owner_numbers, b.enabled, b.forward_alerts)
+        except IntegrationError as e:
+            raise HTTPException(422, str(e))
+        return app.integrations.status()
+
+    @app.put("/api/integrations/secrets/{name}", dependencies=A)
+    def integ_secret(name: str, b: SecretIn):
+        try:
+            app.integrations.set_secret(name, b.value.strip())
+        except IntegrationError as e:
+            raise HTTPException(422, str(e))
+        return {"ok": True, "name": name}           # write-only: the value is never returned
+
+    @app.post("/api/integrations/n8n/generate-secret", dependencies=A)
+    def integ_gen():
+        return {"secret": app.integrations.generate_n8n_secret(), "note": "shown once - paste it into your n8n workflow now"}
+
+    @app.post("/api/integrations/n8n/test", dependencies=A)
+    def integ_n8n_test():
+        try:
+            return app.integrations.send_test()
+        except IntegrationError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/integrations/whatsapp/test", dependencies=A)
+    def integ_wa_test():
+        try:
+            return app.integrations.wa_test()
+        except IntegrationError as e:
+            raise HTTPException(409, str(e))
 
     # ---- IT monitoring
     @app.get("/api/monitor", dependencies=A)

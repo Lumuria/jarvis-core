@@ -78,6 +78,7 @@ class ToolExecutor:
         self.settings, self.db, self.audit, self.memory = settings, db, audit, memory
         self.sandbox = Sandbox(settings.sandbox_roots)
         self.halted = False
+        self.hook = None          # callable(kind, title, body) set by integrations
         self.tools: dict[str, Tool] = {}
         self._register_builtin()
 
@@ -151,6 +152,8 @@ class ToolExecutor:
         self.db.execute("INSERT INTO approvals(id,tool,args_json,args_hash,level,status,source,requested,expires) VALUES(?,?,?,?,?,?,?,?,?)",
                         (aid, tool, json.dumps(args), self._ahash(tool, args), t.level, "pending", source, now, now + self.settings.approval_ttl_s))
         self.audit.log(source, "approval.requested", {"id": aid, "tool": tool, "level": t.level, "args": self._audit_args(tool, args)})
+        if self.hook:
+            self.hook("approval_pending", tool, f"approval id {aid} (level {t.level}) is waiting in the dashboard")
         return {"status": "pending_approval", "approval_id": aid, "level": t.level,
                 "message": f"Level {t.level} action requires approval" + (f"; confirm with text 'APPROVE {aid}'" if t.level == 3 else "")}
 

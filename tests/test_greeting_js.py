@@ -8,19 +8,23 @@ import pytest
 
 SRC = str(Path(__file__).resolve().parent.parent / "jarvis_core" / "static" / "app.js")   # path, not contents: Windows limits argv length
 JS = r'''
-const src = require("fs").readFileSync(process.argv[1], "utf8");
+const src = require("fs").readFileSync(process.argv[2], "utf8");
 const grab = (n) => { const i = src.indexOf("function " + n); let d = 0; for (let k = src.indexOf("{", i); k < src.length; k++) { if (src[k] == "{") d++; if (src[k] == "}" && !--d) return src.slice(i, k + 1); } };
-const store = JSON.parse(process.argv[2]); const PREF = { get: (k, d) => (k in store ? store[k] : d) };
+const store = JSON.parse(process.argv[3]); const PREF = { get: (k, d) => (k in store ? store[k] : d) };
 const isArabic = (s) => /[؀-ۿ]/.test(s);
-const RealDate = Date; let H = +process.argv[3];
+const RealDate = Date; let H = +process.argv[4];
 globalThis.Date = class extends RealDate { getHours() { return H; } };
 eval(grab("cleanForSpeech") + ";" + grab("greeting") + ";globalThis.c = cleanForSpeech; globalThis.g = greeting;");
 console.log(JSON.stringify({ en: g("en"), ar: g("ar"), s1: c("J.A.R.V.I.S. is online"), s2: c("JARVIS ready"), s3: c("مرحبا J.A.R.V.I.S."), s4: c("Reminder #12: call Sam") }));
 '''
 
 
-def run(hour, prefs=None):
-    out = subprocess.run(["node", "-e", JS, SRC, json.dumps(prefs or {}), str(hour)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+def run(hour, prefs=None, tmp_path=None):
+    import tempfile, os
+    fd, script = tempfile.mkstemp(suffix=".js"); os.close(fd)
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(JS)                      # script as a file: argv must stay ASCII-safe on non-UTF-8 locales
+    out = subprocess.run(["node", script, SRC, json.dumps(prefs or {}), str(hour)], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
