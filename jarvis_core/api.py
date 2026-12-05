@@ -86,6 +86,12 @@ class ReminderIn(BaseModel):
     tz: str | None = Field(None, max_length=40)
 
 
+class ExternalIn(BaseModel):
+    path: str = Field(..., max_length=500)
+    enabled: bool = True
+    keep: int = Field(30, ge=1, le=365)
+
+
 class RestoreIn(BaseModel):
     confirm: str = ""
 
@@ -209,6 +215,58 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             return app.backups.restore(name)
         except BackupError as e:
             raise HTTPException(409, str(e))
+
+    # ---- external backup destination
+    @app.get("/api/backups/external", dependencies=A)
+    def ext_get():
+        return app.backups.ext_status()
+
+    @app.post("/api/backups/external", dependencies=A)
+    def ext_set(b: ExternalIn):
+        try:
+            return app.backups.set_external(b.path, b.enabled, b.keep)
+        except BackupError as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete("/api/backups/external", dependencies=A)
+    def ext_clear():
+        return app.backups.clear_external()
+
+    @app.post("/api/backups/external/sync", dependencies=A)
+    def ext_sync():
+        return app.backups.sync_external()
+
+    @app.get("/api/backups/external/list", dependencies=A)
+    def ext_list():
+        return app.backups.list_external()
+
+    @app.post("/api/backups/external/{name}/verify", dependencies=A)
+    def ext_verify(name: str):
+        try:
+            return app.backups.verify_external(name)
+        except BackupError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/backups/external/{name}/restore", dependencies=A)
+    def ext_restore(name: str, b: RestoreIn):
+        if b.confirm != f"RESTORE {name}":
+            raise HTTPException(409, f'type the exact phrase "RESTORE {name}" to confirm; nothing was changed')
+        try:
+            return app.backups.restore_external(name)
+        except BackupError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/backups/{name}/restore-config", dependencies=A)
+    def bk_restore_config(name: str, b: RestoreIn):
+        if b.confirm != f"RESTORE CONFIG {name}":
+            raise HTTPException(409, f'type the exact phrase "RESTORE CONFIG {name}" to confirm; nothing was changed')
+        try:
+            r = app.backups.restore_config(name)
+        except BackupError as e:
+            raise HTTPException(404, str(e))
+        for n in r["providers"]:
+            _apply_live(n)
+        return r
 
     # ---- memory
     @app.get("/api/memory/export", dependencies=A)

@@ -434,7 +434,9 @@ async function reminders() {
 
 // ---------------------------------------------------------------- Backups
 async function backups() {
-  const list = await api("/backups"), msg = h("p", { class: "muted" });
+  const [list, xs] = await Promise.all([api("/backups"), api("/backups/external")]);
+  const xlist = xs.configured && xs.reachable ? await api("/backups/external/list") : [];
+  const msg = h("p", { class: "muted" });
   const fmt = (ts) => new Date(ts * 1000).toLocaleString();
   const act = (label, fn) => h("button", { class: "sm", onclick: async () => { msg.className = "muted"; msg.textContent = "Working..."; try { msg.textContent = await fn(); } catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, label);
   const rows = list.map((b) => h("tr", {}, h("td", {}, fmt(b.created)), h("td", {}, b.label), h("td", {}, (b.size / 1024).toFixed(0) + " KB"), h("td", {}, String(b.memories ?? "-")),
@@ -445,12 +447,32 @@ async function backups() {
         if (p === null) return;
         try { const r = await api(`/backups/${b.name}/restore`, { method: "POST", body: { confirm: p } }); msg.className = "muted"; msg.textContent = "Restored. Safety backup: " + r.safety_backup; setTimeout(boot, 1200); }
         catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, "Restore"))));
+  const xpath = h("input", { placeholder: "D:\\JarvisBackups  or  \\\\nas\\share\\jarvis", value: xs.path || "" });
+  const xkeep = h("input", { type: "number", min: "1", max: "365", value: String(xs.keep || 30) });
+  const xrows = xlist.map((b) => h("tr", {}, h("td", {}, fmt(b.created)), h("td", {}, b.label), h("td", {}, (b.size / 1024).toFixed(0) + " KB"),
+    h("td", { class: "row" },
+      act("Verify", async () => { const v = await api(`/backups/external/${b.name}/verify`, { method: "POST" }); return v.ok ? "OK: external copy matches its checksum." : "DAMAGED external copy: hash ok=" + v.hash_ok + ", integrity ok=" + v.integrity_ok; }),
+      h("button", { class: "sm danger", onclick: async () => {
+        const p = prompt("This REPLACES all current data with this external backup (a safety backup is made first).\nType exactly:  RESTORE " + b.name);
+        if (p === null) return;
+        try { const r = await api(`/backups/external/${b.name}/restore`, { method: "POST", body: { confirm: p } }); msg.className = "muted"; msg.textContent = "Restored from external. Safety backup: " + r.safety_backup; setTimeout(boot, 1200); }
+        catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, "Restore"))));
+  const last = xs.last ? (xs.last.status === "ok" ? "Last copy OK (" + fmt(xs.last.at) + ")" : "Last copy FAILED: " + (xs.last.error || "")) : "No copy made yet";
+  const xpanel = h("div", { class: "panel" }, h("h3", {}, "External destination (drive / NAS / network share)"),
+    xs.configured ? h("p", { class: xs.reachable ? "muted" : "err" }, (xs.reachable ? "Reachable. " : "NOT reachable (drive removed or NAS offline). ") + last + ". Only the database and its checksum are copied - never API keys.") : h("p", { class: "muted" }, "Not configured: backups exist only on this PC's disk. Enter a full folder path to also copy each backup there."),
+    h("div", { class: "row" }, h("div", { class: "grow" }, xpath), h("label", {}, "keep auto copies:"), xkeep),
+    h("div", { class: "row" },
+      h("button", { onclick: async () => { try { await api("/backups/external", { method: "POST", body: { path: xpath.value, enabled: true, keep: Number(xkeep.value) || 30 } }); boot(); } catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, "Save destination"),
+      xs.configured ? act("Copy missing backups now", async () => { const r = await api("/backups/external/sync", { method: "POST" }); return `Copied ${r.pushed}, failed ${r.failed}.`; }) : null,
+      xs.configured ? h("button", { class: "sm ghost", onclick: async () => { await api("/backups/external", { method: "DELETE" }); boot(); } }, "Remove destination") : null),
+    xrows.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["Created", "Type", "Size", ""].map((x) => h("th", {}, x)))), h("tbody", {}, ...xrows)) : null);
   $("#view").replaceChildren(h("div", { class: "grid" },
     h("div", { class: "panel" }, h("h3", {}, "Backups"),
       h("p", {}, "JARVIS makes an automatic backup daily (keeps 14) and you can make one any time. Each backup is integrity-checked and checksummed. Config in backups never includes API keys."),
       h("div", { class: "row" }, h("button", { onclick: async () => { msg.textContent = "Creating..."; try { await api("/backups", { method: "POST" }); boot(); } catch (e) { msg.className = "err"; msg.textContent = e.message; } } }, "Back up now"),
         h("button", { class: "ghost", onclick: async () => { const d = await api("/memory/export"); const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })), download: "jarvis-memory-export.json" }); document.body.append(a); a.click(); a.remove(); } }, "Export memory (JSON)")),
-      msg, h("p", { class: "muted" }, "Backups are stored in the data folder on this PC. For real protection also copy the data/backups folder to another drive or cloud storage.")),
+      msg, h("p", { class: "muted" }, "Local backups live in the data folder on this PC; set an external destination below for protection against disk loss.")),
+    xpanel,
     h("div", { class: "panel" }, h("h3", {}, "Available backups"), rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["Created", "Type", "Size", "Memories", ""].map((x) => h("th", {}, x)))), h("tbody", {}, ...rows)) : h("p", { class: "muted" }, "No backups yet."))));
 }
 

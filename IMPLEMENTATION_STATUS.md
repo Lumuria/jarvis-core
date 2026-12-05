@@ -85,6 +85,16 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 | Reminders while JARVIS is not running | **Impossible by design**; missed ones show on next start | - |
 | Reminders while the PC is asleep | Fire late as MISSED when it wakes (same code path as restart); not separately tested | - |
 
+## Slice 6 - External backup destination  (DONE locally; Windows CI result recorded below once run)
+- Destination = any absolute folder (local drive, USB, mapped drive, UNC share). Validated: absolute, existing/creatable, a directory, not a drive root, not JARVIS's own data/backup folder (or a parent/child of it), real write+read+delete probe.
+- Every backup is copied atomically (`.part` then rename), re-verified (SHA-256 vs manifest + `PRAGMA integrity_check`); a copy that fails verification is deleted. Only DB + manifest are copied - never `secrets.dat` or keys.
+- Destination offline/failed => the local backup is still made; failure is recorded and shown (never reported as success). `Copy missing backups now` catches up.
+- Disaster restore: verified external copy -> local folder -> normal restore (phrase `RESTORE <name>`, pre-restore safety backup). Tampered external copy is detected and refused with nothing changed.
+- Settings-only restore (`RESTORE CONFIG <name>`): model lists + free declarations only; never keys, billing_mode, allow_paid or budget.
+- External retention for auto copies (default 30). UI panel in System > Backups.
+- Tests: tests/test_external_backup.py (9 pass, 1 Windows-only skipped on Linux). Full suite locally: 182 passed / 11 skipped (also under ASCII locale).
+- NOT verified: a real NAS (tests use a temp dir as stand-in); the real UNC admin-share test runs only on Windows CI and skips if the share is unreachable. Config-restore does not restore keys by design. External copies are unencrypted (they contain memory text).
+
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 
