@@ -117,6 +117,14 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 - New read-only tools: docs_search, audit_recent, task_list, task_add. Run history in `agent_runs` (persisted, redacted, in backups). API: /api/agents, /api/agents/run, /api/agents/runs[/id]. UI: Agents tab (EN/AR).
 - Tests: tests/test_agents.py (12) - scripted model = SIMULATED LLM; routing, whitelist, approval, step limit, halt, secrets, persistence, chains, billing guard are the real code. NOT verified: behaviour with a real model (tool-call formatting, quality of results).
 
+## Slice 10 - Safe Windows computer control  (DONE; real-Windows evidence recorded below)
+- OFF by default. Turning it on needs the exact phrase `ENABLE COMPUTER CONTROL` (API + UI), persists across restarts, and every tool refuses at execution time while OFF even if an approval was granted earlier.
+- Tools (all L2 = per-call human approval, except the read-only `launched_apps` L1): `app_launch` (allow-list only; optional sandbox file), `app_close` (only processes JARVIS itself launched), `open_url` (plain http/https only; no file:/javascript:/ms-*/credentials), `window_list`, `clipboard_get/set`, `screenshot` (PNG into sandbox), `lock_screen`.
+- Allow-list: Windows defaults found on PATH (notepad, calculator, paint, explorer, edge, chrome) + user-added programs (phrase `ADD APP <name>`, absolute existing file; programs inside the sandbox or data folder are refused so an agent cannot write-then-allow an exe).
+- Deliberately NOT implemented: arbitrary command/PowerShell execution, keyboard/mouse injection, killing arbitrary processes, files outside the sandbox. No agent has any computer tool. Clipboard text is never written to the audit log (length only). The global stop switch blocks all of it.
+- Tests: tests/test_computer.py - real child processes launched/closed on Linux and Windows (python registered as the allowed app), real non-JARVIS process proven untouched, URL scheme matrix, allow-list tamper cases. Windows-only tests (real Notepad launch+close, window list, clipboard round-trip, screenshot) run on Windows CI; clipboard/screenshot SKIP (not pass) when the runner has no interactive desktop.
+- NOT verified: a real human-visible desktop session (what the user sees), URL opening in a real browser (opener is injected in tests), lock_screen (never executed in CI: it would lock the runner).
+
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 

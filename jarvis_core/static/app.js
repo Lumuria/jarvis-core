@@ -180,6 +180,13 @@ const I18N = {
     "Tools used:": "الأدوات المستخدمة:", "Working...": "جارٍ العمل...", "Run an agent": "تشغيل وكيل", Run: "تشغيل", "Tools:": "الأدوات:", "works without AI": "يعمل بدون AI", "needs AI": "يحتاج AI", "Recent runs": "آخر التشغيلات", "No runs yet.": "لا تشغيلات بعد.",
     "Agents can only use their own tools; writes still need your approval. Without a connected AI only the agents marked local can work.": "كل وكيل يستخدم أدواته فقط، والكتابة تحتاج موافقتك. بدون AI متصل يعمل فقط الوكلاء المعلّمون كمحليين.",
     When: "الوقت", Agent: "الوكيل", Status: "الحالة", Task: "المهمة",
+    "Computer control": "التحكم بالجهاز", "Allowed apps": "التطبيقات المسموحة", "Turn off": "إيقاف", "Turn on...": "تشغيل...", Add: "إضافة", "None.": "لا يوجد.", "Deliberately not implemented": "غير منفّذ عمداً",
+    "name, e.g. vscode": "الاسم مثلاً vscode", "Running apps JARVIS launched": "التطبيقات التي شغّلها جارفس",
+    "ON - every action is shown in Approvals and waits for your approval.": "مفعّل - كل إجراء يظهر في الموافقات وينتظر موافقتك.",
+    "OFF (default). JARVIS cannot touch your apps, clipboard or screen.": "متوقف (الافتراضي). جارفس لا يستطيع لمس تطبيقاتك أو الحافظة أو الشاشة.",
+    "This host is not Windows: Windows-only actions are unavailable.": "هذا الجهاز ليس ويندوز: إجراءات ويندوز غير متاحة.",
+    "Only these can be launched. Programs inside the sandbox or JARVIS data folder can never be added.": "هذه فقط يمكن تشغيلها. البرامج داخل منطقة العمل أو مجلد بيانات جارفس لا يمكن إضافتها أبداً.",
+    "Computer control lets JARVIS open apps and URLs, read the clipboard and take screenshots - each action still needs your approval.\nType exactly:  ENABLE COMPUTER CONTROL": "التحكم بالجهاز يسمح لجارفس بفتح التطبيقات والروابط وقراءة الحافظة والتقاط الشاشة - وكل إجراء يحتاج موافقتك.\nاكتب بالضبط:  ENABLE COMPUTER CONTROL",
     Talk: "محادثة", Reminders: "تذكيرات", Memory: "الذاكرة", Projects: "المشاريع", Approvals: "الموافقات", System: "النظام", Settings: "الإعدادات",
     Overview: "نظرة عامة", Backups: "النسخ الاحتياطي", "Activity log": "سجل النشاط", Memories: "الذكريات", "Documents & search": "المستندات والبحث", "Usage & cost": "الاستخدام والتكلفة", Roadmap: "خارطة الطريق", "AI providers": "مزودو الذكاء", Voice: "الصوت",
     "Sign out": "تسجيل الخروج", "Stop tools": "إيقاف الأدوات", "Resume tools": "استئناف الأدوات", "AI connected": "الذكاء متصل", "Local assistant (no AI)": "مساعد محلي (بدون ذكاء)",
@@ -206,7 +213,7 @@ const NAV = { Talk: talk, Reminders: reminders, Agents: agentsTab, Projects: pro
 const SUB = {
   Memory: [["Memories", memory], ["Documents & search", documents]],
   System: [["Overview", cc], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
-  Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
+  Settings: [["AI providers", providersTab], ["Voice", voiceSettings], ["Computer control", computerTab]],
 };
 const TABS = ["Talk", "Reminders", "Memory", "Agents", "Projects", "Approvals", "System", "Settings"];
 const ICON = { Talk: "💬", Reminders: "⏰", Memory: "🧠", Agents: "🤖", Projects: "📁", Approvals: "✅", System: "🖥", Settings: "⚙" };
@@ -559,6 +566,31 @@ async function backups() {
 }
 
 // ---------------------------------------------------------------- Memory
+// ---------------------------------------------------------------- Computer control settings
+async function computerTab() {
+  const st = await api("/computer"), msg = h("p", { class: "muted" });
+  const fail = (e) => { msg.className = "err"; msg.textContent = e.message; };
+  const toggle = async () => {
+    try {
+      if (st.enabled) await api("/computer", { method: "POST", body: { enabled: false } });
+      else { const p = prompt(T("Computer control lets JARVIS open apps and URLs, read the clipboard and take screenshots - each action still needs your approval.\nType exactly:  ENABLE COMPUTER CONTROL")); if (p === null) return; await api("/computer", { method: "POST", body: { enabled: true, confirm: p } }); }
+      computerTab();
+    } catch (e) { fail(e); }
+  };
+  const nm = h("input", { placeholder: T("name, e.g. vscode") }), path = h("input", { placeholder: "C:\\Program Files\\...\\app.exe", dir: "ltr" });
+  const addApp = async () => { try { await api("/computer/apps", { method: "POST", body: { name: nm.value.trim().toLowerCase(), path: path.value.trim(), confirm: "ADD APP " + nm.value.trim().toLowerCase() } }); computerTab(); } catch (e) { fail(e); } };
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel " + (st.enabled ? "pending" : "tip") }, h("h3", {}, T("Computer control")),
+      h("p", {}, st.enabled ? T("ON - every action is shown in Approvals and waits for your approval.") : T("OFF (default). JARVIS cannot touch your apps, clipboard or screen.")),
+      !st.windows ? h("p", { class: "err" }, T("This host is not Windows: Windows-only actions are unavailable.")) : null,
+      h("button", { class: st.enabled ? "danger" : "primary", onclick: toggle }, st.enabled ? T("Turn off") : T("Turn on...")), msg),
+    h("div", { class: "panel" }, h("h3", {}, T("Allowed apps")), h("p", { class: "muted" }, T("Only these can be launched. Programs inside the sandbox or JARVIS data folder can never be added.")),
+      h("div", { class: "row" }, ...st.apps.map((x) => h("span", { class: "pill" }, x, h("button", { class: "sm ghost", "aria-label": "remove", onclick: async () => { await api("/computer/apps/" + x, { method: "DELETE" }); computerTab(); } }, "×")))),
+      h("div", { class: "row" }, h("div", { class: "grow" }, nm), h("div", { class: "grow" }, path), h("button", { onclick: addApp }, T("Add")))),
+    h("div", { class: "panel" }, h("h3", {}, T("Running apps JARVIS launched")), st.launched.length ? h("p", {}, st.launched.map((x) => x.app + " (pid " + x.pid + ")").join(", ")) : h("p", { class: "muted" }, T("None."))),
+    h("div", { class: "panel" }, h("h3", {}, T("Deliberately not implemented")), h("p", { class: "muted" }, st.not_implemented_by_design.join(" - ")))));
+}
+
 // ---------------------------------------------------------------- Agents
 async function agentsTab() {
   const [cat, runs] = await Promise.all([api("/agents"), api("/agents/runs?limit=20")]);

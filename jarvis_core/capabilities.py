@@ -24,6 +24,10 @@ def probe(app) -> list[dict]:
         add("memory", "Persistent memory", "partial", f"probe failed: {type(e).__name__}", 1)
     add("agents", "Specialised agents", "partial",
         "7 role agents with enforced tool whitelists, step limits, approval gates and run history. Without an AI provider only Researcher, IT Admin and Security Reviewer work (locally, labelled 'no AI'); the rest report needs_ai. Never run against a real model yet.", 9)
+    cc = app.computer.status()
+    add("computer", "Windows computer control", "partial",
+        ("ENABLED" if cc["enabled"] else "OFF (default)") + f"; allow-listed apps: {', '.join(cc['apps']) or 'none'}. Per-call approval (L2). Not implemented by design: arbitrary commands, keyboard/mouse injection, killing arbitrary processes. "
+        + ("Verified on real Windows CI only for app launch/close; clipboard/screenshot/lock depend on an interactive desktop." if cc["windows"] else "This host is not Windows: Windows-only actions are unavailable."), 10)
     v = app.audit.verify()
     add("audit", "Tamper-evident audit log", "operational" if v["ok"] else "partial",
         f"hash chain verified over {v['checked']} entries" if v["ok"] else f"chain broken at seq {v['broken_at_seq']}", 1)

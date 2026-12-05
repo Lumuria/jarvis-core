@@ -33,6 +33,7 @@ class Tool:
     level: int
     schema: dict  # arg -> {"type": "string|integer|boolean", "required": bool}
     handler: Callable
+    quiet: tuple = ()          # argument names that must never be written to the audit log (only their length)
 
 
 # ---------------------------------------------------------------- sandbox
@@ -121,6 +122,10 @@ class ToolExecutor:
             if not isinstance(args[k], ty) or (ty is int and isinstance(args[k], bool)):
                 raise ToolError(f"argument '{k}' must be {spec['type']}")
 
+    def _audit_args(self, tool: str, args: dict) -> dict:
+        t = self.tools.get(tool)
+        return {k: (f"<{len(v)} chars>" if t and k in t.quiet and isinstance(v, str) else v) for k, v in args.items()} if isinstance(args, dict) else {}
+
     @staticmethod
     def _ahash(tool, args):
         return hashlib.sha256(json.dumps([tool, args], sort_keys=True).encode()).hexdigest()
@@ -144,7 +149,7 @@ class ToolExecutor:
         now = time.time()
         self.db.execute("INSERT INTO approvals(id,tool,args_json,args_hash,level,status,source,requested,expires) VALUES(?,?,?,?,?,?,?,?,?)",
                         (aid, tool, json.dumps(args), self._ahash(tool, args), t.level, "pending", source, now, now + self.settings.approval_ttl_s))
-        self.audit.log(source, "approval.requested", {"id": aid, "tool": tool, "level": t.level, "args": args})
+        self.audit.log(source, "approval.requested", {"id": aid, "tool": tool, "level": t.level, "args": self._audit_args(tool, args)})
         return {"status": "pending_approval", "approval_id": aid, "level": t.level,
                 "message": f"Level {t.level} action requires approval" + (f"; confirm with text 'APPROVE {aid}'" if t.level == 3 else "")}
 
@@ -200,7 +205,7 @@ class ToolExecutor:
             out = t.handler(args)
             s = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)
             truncated = len(s) > MAX_OUT
-            self.audit.log(source, "tool.executed", {"tool": t.name, "args": args, "truncated": truncated})
+            self.audit.log(source, "tool.executed", {"tool": t.name, "args": self._audit_args(t.name, args), "truncated": truncated})
             return {"status": "completed", "tool": t.name, "result": s[:MAX_OUT], "truncated": truncated}
         except ToolError as e:
             self.audit.log(source, "tool.failed", {"tool": t.name, "error": str(e)}, ok=False)

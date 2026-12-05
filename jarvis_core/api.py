@@ -18,6 +18,8 @@ from .config import PROVIDERS, Settings, parse_models
 from .local_brain import LocalAssistant
 from .db import Database
 from .agents import AGENTS, AgentRunner
+from .computer import ComputerControl
+from .tools import ToolError
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
 from .scheduler import Scheduler, WindowsToast, get_tz, parse_when
@@ -106,6 +108,17 @@ class AgentRunIn(BaseModel):
     project: str | None = Field(None, max_length=80)
 
 
+class ComputerIn(BaseModel):
+    enabled: bool
+    confirm: str = Field("", max_length=80)
+
+
+class AppIn(BaseModel):
+    name: str = Field(..., max_length=30)
+    path: str = Field(..., max_length=500)
+    confirm: str = Field("", max_length=80)
+
+
 class RestoreIn(BaseModel):
     confirm: str = ""
 
@@ -152,6 +165,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.backups = BackupManager(s, app.db, app.audit)
     app.local = LocalAssistant(app.db, app.memory, app.executor, app.audit, s)
     app.local.scheduler = app.scheduler
+    app.computer = ComputerControl(s, app.audit, app.executor)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     limiter = Limiter()
@@ -282,6 +296,29 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         for n in r["providers"]:
             _apply_live(n)
         return r
+
+    # ---- computer control
+    @app.get("/api/computer", dependencies=A)
+    def computer_get():
+        return app.computer.status()
+
+    @app.post("/api/computer", dependencies=A)
+    def computer_set(b: ComputerIn):
+        try:
+            return app.computer.set_enabled(b.enabled, b.confirm)
+        except ToolError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/computer/apps", dependencies=A)
+    def computer_app_add(b: AppIn):
+        try:
+            return app.computer.add_app(b.name, b.path, b.confirm)
+        except ToolError as e:
+            raise HTTPException(409, str(e))
+
+    @app.delete("/api/computer/apps/{name}", dependencies=A)
+    def computer_app_del(name: str):
+        return app.computer.remove_app(name)
 
     # ---- agents
     @app.get("/api/agents", dependencies=A)
