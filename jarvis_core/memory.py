@@ -30,6 +30,12 @@ def _jaccard(a: set, b: set) -> float:
 class MemoryStore:
     def __init__(self, db, audit=None):
         self.db, self.audit = db, audit
+        from .retrieval import DocumentStore
+        self.docs = DocumentStore(db, audit)
+
+    def hybrid(self, q: str, k: int = 5) -> list[dict]:
+        from .retrieval import hybrid_memories
+        return hybrid_memories(self, q, k)
 
     def _check(self, content, category):
         if not content or not content.strip():

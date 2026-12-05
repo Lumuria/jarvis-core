@@ -12,6 +12,6 @@ jobs:
       - name: DPAPI cross-user check (real second Windows user)
         continue-on-error: true
         run: python tests/ci/dpapi_wronguser.py
-      - run: pyinstaller --noconfirm --onefile --name JARVIS --collect-submodules uvicorn --add-data "jarvis_core/static;jarvis_core/static" --add-data "docs/requirements.json;docs" run_jarvis.py
+      - run: pyinstaller --noconfirm --onefile --name JARVIS --collect-submodules uvicorn --collect-submodules pypdf --collect-data docx --collect-submodules docx --add-data "jarvis_core/static;jarvis_core/static" --add-data "docs/requirements.json;docs" run_jarvis.py
       - uses: actions/upload-artifact@v4
         with: { name: JARVIS-windows, path: dist/JARVIS.exe }

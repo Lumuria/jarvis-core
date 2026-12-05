@@ -19,7 +19,7 @@ def probe(app) -> list[dict]:
         ok = db.one("PRAGMA integrity_check")["integrity_check"] == "ok"
         db.one("SELECT count(*) n FROM memories_fts")
         add("memory", "Persistent memory", "operational" if ok else "partial",
-            f"SQLite+FTS5 keyword search, versioning, dedupe, secret refusal; {app.memory.stats()['total']} items. No semantic/vector search yet.", 1)
+            f"SQLite+FTS5 keyword search, versioning, dedupe, secret refusal; {app.memory.stats()['total']} items. Keyword + hybrid n-gram search (not neural embeddings).", 1)
     except Exception as e:
         add("memory", "Persistent memory", "partial", f"probe failed: {type(e).__name__}", 1)
     v = app.audit.verify()

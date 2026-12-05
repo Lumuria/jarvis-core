@@ -151,8 +151,33 @@ function greetOnce(say) {
 
 // ---------------------------------------------------------------- UI language (shell + Talk screen only; other tabs are still English)
 const I18N = {
-  ar: { Talk: "محادثة", Reminders: "تذكيرات", Memory: "الذاكرة", Projects: "المشاريع", Approvals: "الموافقات", System: "النظام", Settings: "الإعدادات",
-    Overview: "نظرة عامة", Backups: "النسخ الاحتياطي", "Activity log": "سجل النشاط", "Usage & cost": "الاستخدام والتكلفة", Roadmap: "خارطة الطريق", "AI providers": "مزودو الذكاء", Voice: "الصوت",
+  ar: {
+    "Search memory and documents (Arabic or English)...": "ابحث بالذاكرة والمستندات (عربي أو إنجليزي)...",
+    "Search memory and documents": "البحث بالذاكرة والمستندات",
+    "Search": "بحث",
+    "Nothing found.": "لم يتم العثور على شيء.",
+    "Documents": "المستندات",
+    "Upload": "رفع",
+    "No documents yet.": "لا توجد مستندات بعد.",
+    "Delete": "حذف",
+    "Keyword + similarity search with Arabic normalisation. It is not a neural/semantic model: it will not match synonyms or Arabic against English.": "بحث بالكلمات والتشابه مع توحيد الحروف العربية. ليس نموذجاً دلالياً عصبياً: لا يطابق المرادفات ولا يربط العربي بالإنجليزي.",
+    "Text, Markdown, CSV, JSON, code, PDF (with text layer) and Word (.docx), up to 10 MB each. Passwords/API keys found inside are removed before indexing.": "نصوص وMarkdown وCSV وJSON وأكواد وPDF (فيه نص) وWord (.docx)، حتى 10 ميغابايت للملف. كلمات السر ومفاتيح API تُحذف قبل الفهرسة.",
+    "Name": "الاسم",
+    "Type": "النوع",
+    "Parts": "الأجزاء",
+    "Added": "أضيف",
+    "Method:": "الطريقة:", "FTS5 BM25 + n-gram similarity (not neural embeddings)": "FTS5 BM25 + تشابه n-gram (وليس نماذج embeddings عصبية)",
+    "Memory": "ذاكرة",
+    "part": "جزء",
+    "matched by": "طابق عبر",
+    "keyword": "كلمات",
+    "similarity": "تشابه",
+    "Reading": "جارٍ قراءة",
+    "already added.": "مضاف مسبقاً.",
+    "parts indexed": "جزءاً تمت فهرسته",
+    "secret-looking strings were removed": "نصوص تشبه الأسرار تمت إزالتها",
+    Talk: "محادثة", Reminders: "تذكيرات", Memory: "الذاكرة", Projects: "المشاريع", Approvals: "الموافقات", System: "النظام", Settings: "الإعدادات",
+    Overview: "نظرة عامة", Backups: "النسخ الاحتياطي", "Activity log": "سجل النشاط", Memories: "الذكريات", "Documents & search": "المستندات والبحث", "Usage & cost": "الاستخدام والتكلفة", Roadmap: "خارطة الطريق", "AI providers": "مزودو الذكاء", Voice: "الصوت",
     "Sign out": "تسجيل الخروج", "Stop tools": "إيقاف الأدوات", "Resume tools": "استئناف الأدوات", "AI connected": "الذكاء متصل", "Local assistant (no AI)": "مساعد محلي (بدون ذكاء)",
     Authenticate: "دخول", "Admin token": "رمز المدير", "Authentication failed": "فشل الدخول", "Enter the admin token (file data/admin.token).": "أدخل رمز المدير (الملف data/admin.token).",
     "Hold to talk": "اضغط للتحدث", Send: "إرسال", Stop: "إيقاف", Speak: "انطق", "Speak replies": "نطق الردود", Review: "مراجعة",
@@ -173,8 +198,9 @@ function applyLang() {
 function toggleLang() { LANG = LANG === "ar" ? "en" : "ar"; PREF.set("ui", LANG); applyLang(); if (TOKEN) boot(); }
 
 // ---------------------------------------------------------------- App shell
-const NAV = { Talk: talk, Reminders: reminders, Memory: memory, Projects: projects, Approvals: tools };
+const NAV = { Talk: talk, Reminders: reminders, Projects: projects, Approvals: tools };
 const SUB = {
+  Memory: [["Memories", memory], ["Documents & search", documents]],
   System: [["Overview", cc], ["Backups", backups], ["Activity log", audit], ["Usage & cost", usage], ["Roadmap", roadmap]],
   Settings: [["AI providers", providersTab], ["Voice", voiceSettings]],
 };
@@ -182,7 +208,7 @@ const TABS = ["Talk", "Reminders", "Memory", "Projects", "Approvals", "System", 
 const ICON = { Talk: "💬", Reminders: "⏰", Memory: "🧠", Projects: "📁", Approvals: "✅", System: "🖥", Settings: "⚙" };
 let pendingCount = 0;
 let tab = "Talk", conv = null, timer = null, leave = null;
-const sub = { System: "Overview", Settings: "AI providers" };
+const sub = { System: "Overview", Settings: "AI providers", Memory: "Memories" };
 function go(t, s) { tab = t; if (s) sub[t] = s; boot(); }
 
 function boot() {
@@ -529,6 +555,40 @@ async function backups() {
 }
 
 // ---------------------------------------------------------------- Memory
+// ---------------------------------------------------------------- Documents (upload + search)
+async function documents() {
+  const [list] = await Promise.all([api("/documents")]);
+  const msg = h("p", { class: "muted" }), results = h("div"), q = h("input", { placeholder: T("Search memory and documents (Arabic or English)...") });
+  const toB64 = (buf) => { let b = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) b += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(b); };
+  const file = h("input", { type: "file", multiple: true, accept: ".txt,.md,.csv,.json,.log,.pdf,.docx,.py,.js,.html,.xml,.yaml,.yml" });
+  const upload = async () => {
+    for (const f of file.files) {
+      msg.className = "muted"; msg.textContent = T("Reading") + " " + f.name + "...";
+      try { const r = await api("/documents", { method: "POST", body: { name: f.name, content_base64: toB64(await f.arrayBuffer()) } });
+        msg.textContent = r.duplicate ? f.name + ": " + T("already added.") : `${f.name}: ${r.chunks} ${T("parts indexed")}` + (r.redactions ? ` (${r.redactions} ${T("secret-looking strings were removed")})` : "") + "."; }
+      catch (e) { msg.className = "err"; msg.textContent = f.name + ": " + e.message; break; }
+    }
+    documents();
+  };
+  const search = async () => {
+    if (!q.value.trim()) return results.replaceChildren();
+    const r = await api("/search?q=" + encodeURIComponent(q.value) + "&k=6");
+    results.replaceChildren(h("p", { class: "muted" }, T("Method:") + " " + T("FTS5 BM25 + n-gram similarity (not neural embeddings)")),
+      ...(r.memories || []).map((m) => h("div", { class: "panel" }, h("div", { class: "bmeta" }, T("Memory") + " #" + m.id + " / " + m.category), h("div", { class: "btext", dir: "auto" }, m.content))),
+      ...(r.documents || []).map((d) => h("div", { class: "panel" }, h("div", { class: "bmeta" }, d.document + " - " + T("part") + " " + (d.chunk + 1) + " - " + T("matched by") + " " + d.matched_by.map((x) => T(x)).join(" + ")), h("div", { class: "btext", dir: "auto" }, d.text.slice(0, 600)))),
+      ...((r.memories || []).length + (r.documents || []).length ? [] : [h("p", { class: "muted" }, T("Nothing found."))]));
+  };
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+  $("#view").replaceChildren(h("div", { class: "grid" },
+    h("div", { class: "panel tip" }, h("h3", {}, T("Search memory and documents")), h("div", { class: "row" }, h("div", { class: "grow" }, q), h("button", { onclick: search }, T("Search"))),
+      h("p", { class: "muted" }, T("Keyword + similarity search with Arabic normalisation. It is not a neural/semantic model: it will not match synonyms or Arabic against English.")), results),
+    h("div", { class: "panel" }, h("h3", {}, T("Documents")), h("p", { class: "muted" }, T("Text, Markdown, CSV, JSON, code, PDF (with text layer) and Word (.docx), up to 10 MB each. Passwords/API keys found inside are removed before indexing.")),
+      h("div", { class: "row" }, file, h("button", { onclick: upload }, T("Upload"))), msg,
+      list.length ? h("table", {}, h("thead", {}, h("tr", {}, ...["Name", "Type", "Parts", "Added", ""].map((x) => h("th", {}, x && T(x))))), h("tbody", {}, ...list.map((d) => h("tr", {}, h("td", { class: "wrap" }, d.name), h("td", {}, d.kind), h("td", {}, String(d.chunks)), h("td", {}, fmtTs(d.created)),
+        h("td", {}, h("button", { class: "sm danger", onclick: async () => { if (confirm(T("Delete") + " " + d.name + "?")) { await api("/documents/" + d.id, { method: "DELETE" }); documents(); } } }, T("Delete")))))))
+        : h("p", { class: "muted" }, T("No documents yet.")))));
+}
+
 async function memory() {
   const q = h("input", { placeholder: "Search memory..." }), cat = h("select", {}), list = h("div");
   const add = h("textarea", { placeholder: "New memory (secrets/API keys/passwords are refused)" }), acat = h("select", {}), aproj = h("input", { placeholder: "project (optional)" }), msg = h("p", { class: "muted" });
@@ -544,7 +604,7 @@ async function memory() {
   };
   q.addEventListener("input", load); cat.addEventListener("change", load);
   $("#view").replaceChildren(h("div", { class: "grid" },
-    h("div", { class: "panel" }, h("h3", {}, "Memory Explorer (keyword search; semantic search not yet implemented)"), h("div", { class: "row" }, h("div", { class: "grow" }, q), cat), list),
+    h("div", { class: "panel" }, h("h3", {}, "Memory Explorer (keyword search)"), h("div", { class: "row" }, h("div", { class: "grow" }, q), cat), list),
     h("div", { class: "panel" }, h("h3", {}, "Add memory"), add, h("div", { class: "row", style: "margin-top:8px" }, acat, h("div", { class: "grow" }, aproj),
       h("button", { onclick: async () => { try { const r = await api("/memory", { method: "POST", body: { content: add.value, category: acat.value, project: aproj.value || null } }); msg.textContent = r.duplicate ? `Duplicate of #${r.id} (${r.reason}) - not added` : `Stored #${r.id}`; add.value = ""; load(); } catch (e) { msg.textContent = "Refused: " + e.message; } } }, "Store")), msg)));
   await load();

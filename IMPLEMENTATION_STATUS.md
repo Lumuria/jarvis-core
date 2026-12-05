@@ -103,6 +103,13 @@ Evidence: GitHub Actions `windows-latest` run 47423952532 (commit f7d43da): 180 
 - Greeting/pronunciation logic tested by running the real JS in Node (tests/test_greeting_js.py); spoken call verified in headless Chromium with a stubbed speechSynthesis. NOT verified: how it sounds with your actual Windows/Edge voices.
 - Evidence: Playwright screenshots at 1280x800 and 390x780, English and Arabic, zero console errors; existing test that forbids innerHTML / inline style / inline script still passes; full suite 182 passed / 11 skipped locally. No automated visual-regression tests.
 
+## Slice 8 - Memory + document retrieval  (DONE as a lexical/n-gram hybrid; NOT neural semantic search)
+- Upload text/Markdown/CSV/JSON/code, PDF (text layer only), Word .docx (up to 10 MB). Chunked (~900 chars), indexed in SQLite FTS5 (BM25) + hashed word/bigram/char-trigram vectors, fused by reciprocal-rank fusion. Arabic normalisation (diacritics, alef/yaa/taa-marbuta variants).
+- Secret-looking strings inside documents are replaced by [REDACTED] before storage/indexing. Duplicates (same SHA-256) are not re-added. Delete removes chunks and index. Documents live in the main DB, so they are part of backups/restore.
+- Memory recall (`/recall`, local assistant, AI context) now uses the hybrid ranking; AI context also gets matching document passages, marked untrusted. New: `/docs <query>`, "search my documents for ...", Arabic equivalent, `GET /api/search`, `/api/documents` (upload/list/delete). UI: Memory > Documents & search, English + Arabic.
+- Tests: tests/test_retrieval.py (11) incl. real .docx (python-docx) and a real minimal PDF; `test_known_limits` pins what it does NOT do: no synonym matching ("automobile" vs "vehicle"), no Arabic<->English matching.
+- NOT done / not verified: neural embeddings (needs a model or a provider key - left for the keys phase), OCR for scanned PDFs, performance at very large corpora (vectors are compared in Python; fine for thousands of chunks, untested beyond that), PyInstaller exe with pypdf/docx not run-tested (build flags added).
+
 ## Not started (preserved for later slices)
 Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows computer control, advanced voice (wake word, mic selection, local STT/TTS), IT monitoring/NOC, automation hub (n8n, WhatsApp, email, calendar), RBAC, update verification, config restore, provider discovery/onboarding flows.
 

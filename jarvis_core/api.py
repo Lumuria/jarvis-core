@@ -6,7 +6,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -90,6 +90,12 @@ class ExternalIn(BaseModel):
     path: str = Field(..., max_length=500)
     enabled: bool = True
     keep: int = Field(30, ge=1, le=365)
+
+
+class DocIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    content_base64: str = Field(..., max_length=15_000_000)
+    project: str | None = Field(None, max_length=80)
 
 
 class RestoreIn(BaseModel):
@@ -267,6 +273,34 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         for n in r["providers"]:
             _apply_live(n)
         return r
+
+    # ---- documents + unified search
+    @app.get("/api/documents", dependencies=A)
+    def docs_list():
+        return app.memory.docs.list()
+
+    @app.post("/api/documents", dependencies=A)
+    def docs_add(b: DocIn):
+        from .retrieval import DocError, b64
+        try:
+            return app.memory.docs.add(b.name, b64(b.content_base64), b.project)
+        except DocError as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete("/api/documents/{did}", dependencies=A)
+    def docs_delete(did: int):
+        if not app.memory.docs.delete(did):
+            raise HTTPException(404, "no such document")
+        return {"ok": True}
+
+    @app.get("/api/search", dependencies=A)
+    def search_all(q: str = Query("", max_length=300), scope: str = "all", k: int = Query(5, ge=1, le=20)):
+        out = {"method": "hybrid: FTS5 BM25 + hashed n-gram similarity (not neural embeddings)"}
+        if scope in ("all", "memory"):
+            out["memories"] = [{"id": m["id"], "category": m["category"], "content": m["content"]} for m in app.memory.hybrid(q, k)]
+        if scope in ("all", "documents"):
+            out["documents"] = app.memory.docs.search(q, k)
+        return out
 
     # ---- memory
     @app.get("/api/memory/export", dependencies=A)

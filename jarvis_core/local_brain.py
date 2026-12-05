@@ -38,7 +38,7 @@ class LocalAssistant:
         low = raw.lower().translate(_DIGITS).translate(_HAMZA)
         low = re.sub(r"\s+", " ", low).strip(" .!؟?")
         T = (lambda en, a: a if ar else en)
-        order = [self._remember, self._remind, self._recall, self._tasks, self._projects, self._system, self._files]
+        order = [self._remember, self._remind, self._docs, self._recall, self._tasks, self._projects, self._system, self._files]
         if not actions_only:
             order = [self._help, self._greet, self._who, self._time, self._calc] + order
         for fn in order:
@@ -155,6 +155,17 @@ class LocalAssistant:
         return T(f"I saved that as a reminder note (memory #{r['id']}) but I couldn't find a time in it, so nothing will alert you. Say e.g. \"remind me in 10 minutes to ...\" or \"remind me tomorrow at 9:00 to ...\".",
                  f"حفظتها كملاحظة (رقم {r['id']}) بس ما لقيت وقت فيها فما رح أنبهك. قول مثلاً «ذكرني بعد 10 دقائق ب...» أو «ذكرني بكرة الساعة 9 ب...».")
 
+    def _docs(self, raw, low, T):
+        m = re.match(r"^(?:search|look)\s+(?:in\s+)?(?:my\s+)?(?:documents?|files?|docs)\s*(?:for|about)?\s*(.*)$", low) or \
+            re.match(r"^(?:دور|ابحث)\s*(?:في|ب)\s*(?:المستندات|الملفات|الوثائق)\s*(?:عن)?\s*(.*)$", low)
+        if not m or not m.group(1).strip():
+            return None
+        hits = self.memory.docs.search(m.group(1).strip(" ?؟"), 3)
+        if not hits:
+            return T("I found nothing about that in your documents.", "ما لقيت شي عن هالموضوع بمستنداتك.")
+        lines = "\n".join(f"- {h['text'][:220].strip()} ({h['document']})" for h in hits)
+        return T(f"From your documents:\n{lines}", f"من مستنداتك:\n{lines}")
+
     def _recall(self, raw, low, T):
         m = re.match(r"^(?:what do you (?:remember|know)(?: about)?|what did i (?:tell|say)(?: you)?(?: about)?|search (?:my )?memory(?: for)?|recall|do you remember)\s*(.*)$", low) or \
             re.match(r"^(?:شو|ماذا|ايش)\s*(?:بتعرف|تعرف|بتتذكر|تتذكر|حفظت)\s*(?:عن)?\s*(.*)$", low) or \
@@ -163,7 +174,7 @@ class LocalAssistant:
             return None
         q = m.group(1).strip(" ?؟")
         q = re.sub(r"^(?:the|my|about)\s+", "", q)
-        hits = self.memory.search(q, limit=5)
+        hits = self.memory.hybrid(q, 5)
         if not hits:
             return T("I have nothing stored about that." if q else "My memory is empty.", "ما عندي شي محفوظ عن هالموضوع." if q else "الذاكرة فاضية.")
         lines = "\n".join(f"- {h['content'][:200]} (#{h['id']})" for h in hits)
