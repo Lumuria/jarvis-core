@@ -4,6 +4,9 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## Unreleased (toward 0.15.0 "Autonomous Desktop Command Center")
+- **Slice 15 (in progress):** risk-based permissions (per-call risk, reason/target/expected on approval cards, limited session approvals, revoke, STOP withdraws them) ✅ unit-tested; desktop engine (windows, focus, min/max/restore, close without force-kill, type, hotkey, scroll, click, UI Automation find/invoke/read text) with refusal of credential/payment/security windows and secrets ✅ policy tests, ⚠️ real Windows test runs on CI only; Desktop control tab + execution timeline. NOT done: multi-step job runner, local-brain intents. Slices 16-24 and real AI providers (Slice 7) pending.
+
 ## 0.14.0 "Command Center" - 2026-12-06
 First consolidated release: everything built so far in one numbered version.
 - **Core (Slices 1-3):** FastAPI + SQLite (WAL, FTS5), admin token, rate limit, memory, permission-gated tools with approvals (L1/L2/L3), hash-chained audit, projects/tasks, usage and cost, model router with free-only billing guard. ✅

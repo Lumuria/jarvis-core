@@ -175,3 +175,7 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - Slice 14: `tx()` auto-translates literal UI text via I18N.ar in h() (~160 new entries); tests/test_i18n_js.py enforces coverage and runs tx() in Node. Known limit: server-provided dynamic text stays English; user content that exactly equals a UI label (e.g. a project named "System") is displayed translated in Arabic mode.
 - **Real exe run on Windows CI** (tests/ci/exe_smoke.py against dist/JARVIS.exe): 18/18 checks PASS (health, auth, local chat, static bundle, DOCX+TXT upload, Arabic/English search, monitor, integrations, backup create+verify, tunnel guard, single-instance exit 3, no traceback). CI run after commit: 300 passed / 3 skipped.
 - NOT verified: exe on the user's own PC, real AI provider (Slice 7 pending keys), Meta WhatsApp, n8n, NAS, microphone/browser speech.
+
+## Slice 15 - Desktop Automation Engine (IN PROGRESS)
+- Done: permission core (Risk classifier per call, session_grants, approval reason/category/target/expected/risk, grants API, UI approval card + grants list), `jarvis_core/desktop.py` (13 tools), Desktop control tab with honest timeline. Tests: tests/test_permissions.py (9), tests/test_desktop.py (12 pass + 1 Windows-only real Notepad test, skipped on Linux).
+- NOT done / NOT verified: real Windows run of the Notepad test (CI pending), UIA tools on real apps, job runner (multi-step + cancel), local-brain intents, run on the owner's PC.
