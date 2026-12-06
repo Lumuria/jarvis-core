@@ -9,6 +9,8 @@ Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated
 
 - **Slice 16 (built):** file/folder management inside the sandbox: search (name/text), info+SHA-256, duplicate finder (read only), organize plan -> apply with undo manifest, copy/move (never overwrite), mkdir, zip/unzip (zip-slip, symlink and zip-bomb refusal), folder delete to trash (strict approval, no session pre-approval, shows file count), restore, trash list; Files tab. ✅ tests/test_files.py (11, real files). NOT done: access to folders outside the sandbox (must be added by the owner as sandbox roots), natural-language file intents in chat.
 
+- **Slice 17 (built):** secure PowerShell + Windows ops: `ps_explain` (dry run), `ps_run` (classifier: refuse / read-only L2 / change L3 with the exact script on the approval card; ConstrainedLanguage, non-elevated, 30 s, output cap + secret redaction), overview, processes, services, event log, network (fixed templates), service control (critical/security services refused) and process stop (system processes refused, verified). ✅ classifier tests (57, incl. obfuscation); ⚠️ real PowerShell tests run on Windows CI only. NOT done: software install/uninstall, elevation, scheduled tasks, registry writes (refused by design).
+
 ## 0.14.0 "Command Center" - 2026-12-06
 First consolidated release: everything built so far in one numbered version.
 - **Core (Slices 1-3):** FastAPI + SQLite (WAL, FTS5), admin token, rate limit, memory, permission-gated tools with approvals (L1/L2/L3), hash-chained audit, projects/tasks, usage and cost, model router with free-only billing guard. ✅

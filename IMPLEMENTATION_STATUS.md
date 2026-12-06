@@ -184,3 +184,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - `jarvis_core/files.py`: 14 tools (see CHANGELOG). Writes are scoped by folder for limited session approvals; deletions never are. Every mutating result reports `verified`.
 - Tests: tests/test_files.py 11 pass (path escape, overwrite refusal, organize/undo, collision rename, duplicates, zip roundtrip, zip-slip + bomb, trash/restore, root refusal, session grant scope).
 - NOT verified: Windows-specific paths/locking (CI runs the same tests on Windows), very large folders, chat intents.
+
+## Slice 17 - Secure PowerShell & Windows Ops (BUILT, Windows CI pending)
+- `jarvis_core/winops.py`; tests/test_winops.py (57 classifier/policy pass everywhere; 2 real-PowerShell tests Windows-only). Known limit: the classifier is a heuristic deny-list plus ConstrainedLanguage; it is not a sandbox. Anything unknown becomes L3 with the exact script shown.

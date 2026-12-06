@@ -21,6 +21,7 @@ from .agents import AGENTS, AgentRunner
 from .computer import ComputerControl
 from .desktop import Desktop
 from .files import Files
+from .winops import WinOps
 from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
@@ -203,6 +204,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.computer = ComputerControl(s, app.audit, app.executor)
     app.desktop = Desktop(app.computer, app.executor, app.audit)
     app.files = Files(app.executor, app.audit)
+    app.winops = WinOps(app.computer, app.executor, app.audit)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
