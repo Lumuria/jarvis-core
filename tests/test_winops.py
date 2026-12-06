@@ -114,7 +114,7 @@ def test_real_constrained_language_and_timeout_and_redaction():
 def test_real_named_tools_and_process_stop():
     ops = w.WinOps(_On(), type("E", (), {"register": lambda self, t: None})(), None)
     ov = ops._overview({})
-    assert ov["os"] and ov["disks"]
+    assert ov["os"] and ov["disks"], (ov, w.run_ps("Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { @{drive=$_.DeviceID;free_gb=[int]($_.FreeSpace/1GB)} } | ConvertTo-Json -Compress"))
     assert any(p["name"] for p in ops._procs({"limit": 5}))
     assert any(s["name"].lower() == "spooler" for s in ops._services({"filter": "spool"}))
     assert isinstance(ops._events({"log": "System", "count": 3}), list)

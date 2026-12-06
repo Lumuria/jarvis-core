@@ -178,7 +178,7 @@ class WinOps:
 
     def _overview(self, a):
         return self._tpl("$o=Get-CimInstance Win32_OperatingSystem;$c=Get-CimInstance Win32_Processor|Select-Object -First 1;"
-                         "$d=Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'|ForEach-Object{@{drive=$_.DeviceID;free_gb=[math]::Round($_.FreeSpace/1GB,1);size_gb=[math]::Round($_.Size/1GB,1)}};"
+                         "$d=Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'|ForEach-Object{@{drive=$_.DeviceID;free_gb=[int]($_.FreeSpace/1GB);size_gb=[int]($_.Size/1GB)}};"
                          "ConvertTo-Json -Compress -Depth 4 -InputObject @{os=$o.Caption;version=$o.Version;boot=$o.LastBootUpTime.ToString('s');cpu=$c.Name;ram_free_mb=[int]($o.FreePhysicalMemory/1024);ram_total_mb=[int]($o.TotalVisibleMemorySize/1024);disks=@($d)}")
 
     def _procs(self, a):
