@@ -20,15 +20,16 @@ jobs:
         timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         with: { name: JARVIS-windows, path: dist/JARVIS.exe }
-      - name: Publish GitHub release (only when a v* tag is pushed)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub release when jarvis_core/version.py names a version that has no release yet
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME}"; V="${TAG#v}"
+          V=$(python -c "from jarvis_core.version import VERSION; print(VERSION)"); TAG="v${V}"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "release $TAG already exists - nothing to do"; exit 0; fi
           cp dist/JARVIS.exe "JARVIS-${TAG}-windows.exe"
           git archive --format=zip --prefix="jarvis-core-${V}/" -o "jarvis-core-${V}-source.zip" HEAD
           awk -v v="$V" '$0 ~ "^## "v" " {f=1; next} /^## / && f {exit} f' CHANGELOG.md > notes.md
           printf '\n\nUnverified items are listed in CHANGELOG.md. Full guide: docs/USER_GUIDE.md\n' >> notes.md
-          gh release create "$TAG" "JARVIS-${TAG}-windows.exe" "jarvis-core-${V}-source.zip" docs/USER_GUIDE.md CHANGELOG.md --title "JARVIS ${TAG}" --notes-file notes.md --prerelease
+          gh release create "$TAG" "JARVIS-${TAG}-windows.exe" "jarvis-core-${V}-source.zip" docs/USER_GUIDE.md CHANGELOG.md --target "$GITHUB_SHA" --title "JARVIS ${TAG}" --notes-file notes.md --prerelease

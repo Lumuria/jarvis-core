@@ -1,6 +1,6 @@
 # Changelog
 
-Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and tested, but not yet verified against real external services. **1.0.0** = first release verified with a real AI provider (Slice 7). Each release is tagged `vX.Y.Z` on GitHub. The number lives in `jarvis_core/version.py` (a test keeps it in sync with this file).
+Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and tested, but not yet verified against real external services. **1.0.0** = first release verified with a real AI provider (Slice 7). Each release is published on GitHub as `vX.Y.Z` automatically by CI the first time a new number appears on `main`. The number lives in `jarvis_core/version.py` (a test keeps it in sync with this file).
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
