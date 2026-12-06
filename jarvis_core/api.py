@@ -26,6 +26,7 @@ from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
 from .scheduler import Scheduler, WindowsToast, get_tz
 from .startup import StartupManager
+from .version import CODENAME, VERSION
 from .backup import BackupError, BackupManager
 from .router import COMPAT, AnthropicProvider, GeminiProvider, ModelSpec, OpenAICompatProvider, OpenAIProvider, Router
 from .tools import ToolExecutor
@@ -239,7 +240,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True}
+        return {"ok": True, "version": VERSION}
 
     @app.get("/api/status", dependencies=A)
     def status():
@@ -247,7 +248,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         counts = {}
         for c in caps:
             counts[c["status"]] = counts.get(c["status"], 0) + 1
-        return {"halted": app.executor.halted, "capabilities": caps, "counts": counts,
+        return {"version": VERSION, "codename": CODENAME, "halted": app.executor.halted, "capabilities": caps, "counts": counts,
                 "system": system_snapshot([str(s.data_dir)]), "memory": app.memory.stats(),
                 "usage": app.router_.usage_summary(), "pending_approvals": len(app.executor.list_approvals("pending")),
                 "offline_mode": not any(p.available() for p in app.router_.providers.values())}

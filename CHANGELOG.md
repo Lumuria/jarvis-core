@@ -1,0 +1,31 @@
+# Changelog
+
+Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and tested, but not yet verified against real external services. **1.0.0** = first release verified with a real AI provider (Slice 7). Each release is tagged `vX.Y.Z` on GitHub. The number lives in `jarvis_core/version.py` (a test keeps it in sync with this file).
+
+Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
+
+## 0.14.0 "Command Center" - 2026-12-06
+First consolidated release: everything built so far in one numbered version.
+- **Core (Slices 1-3):** FastAPI + SQLite (WAL, FTS5), admin token, rate limit, memory, permission-gated tools with approvals (L1/L2/L3), hash-chained audit, projects/tasks, usage and cost, model router with free-only billing guard. ✅
+- **0.4 DPAPI credential store** ✅ (real second Windows user checked on CI)
+- **0.5 Background reminders + Windows toast** ✅
+- **0.6 Backups + external destination (drive/NAS/UNC)** ✅ (real NAS ❓)
+- **0.8 Documents + hybrid semantic search** (PDF/DOCX/TXT/MD, Arabic normalisation) ✅
+- **0.9 Agents** (8 agents, hard tool whitelists) ⚠️ (without AI only 3 run locally)
+- **0.10 Safe computer control** (off by default, allow-list, per-call approval) ✅
+- **0.11 IT monitoring** (TCP/HTTP checks, CPU/RAM/disk, alerts) ✅
+- **0.12 n8n + WhatsApp Business (Meta Cloud API)** (signed webhooks, outbox, allow-list, free-window guard) ⚠️ real Meta/n8n ❓
+- **0.13 Arabic/English voice** (per-language voices, conversation mode, EN/AR mic switch, local stop commands) ⚠️ browser dependent
+- **0.14 Complete bilingual UI + real exe run test** (all tabs Arabic/English, RTL, mobile) ✅; `JARVIS.exe` is started and driven over HTTP on Windows CI (18 checks).
+- **Audit fixes in this release:** tunnel guard (proxied requests reach only the two signed webhooks), n8n URL validation (link-local), exe build flags, mic language logic rewritten (browsers cannot detect the spoken language from the transcript).
+- **JARVIS Web** (`web/jarvis-web.html`): browser edition for Claude artifacts. Local assistant + Claude answers (no API key). No files/monitoring/backup/WhatsApp. ⚠️ mic/speech depend on the host app.
+- Tests: 300 passed / 3 skipped on Windows CI.
+
+### Known gaps carried into the next versions
+- ❓ No real AI provider call yet (keys deferred) -> blocks 1.0.0.
+- ❓ Real WhatsApp, n8n, NAS, human-visible toast, exe on the owner's PC.
+- ❌ Wake word, streaming voice, OCR, neural embeddings, multi-user, PostgreSQL, encrypted backups, DPAPI-protected admin token.
+
+## Planned
+- **0.15.x** fixes found while the owner tests 0.14.0 on his own PC.
+- **1.0.0** Slice 7 verified: owner enters a free provider key in Settings > AI providers, "Test" passes, a real chat answer is recorded in `IMPLEMENTATION_STATUS.md`.

@@ -136,3 +136,5 @@ html,body{overflow-x:hidden}
 .bubble{overflow-wrap:anywhere}
 .topbar .badge{overflow:hidden;text-overflow:ellipsis;max-width:32vw}.topbar{overflow:hidden}
 .slim{width:90px}
+
+.ver{font-size:11px;color:var(--muted);margin-inline-start:6px;letter-spacing:.04em}

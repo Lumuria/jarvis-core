@@ -324,6 +324,7 @@ function startNotifications() {
 async function refreshHeader() {
   try {
     const s = await api("/status");
+    document.querySelectorAll(".js-ver").forEach((v) => { v.textContent = "v" + s.version; v.title = s.codename || ""; });
     document.querySelectorAll(".js-badge").forEach((mb) => { mb.className = "badge js-badge " + (s.offline_mode ? "b-partial" : "b-live"); mb.textContent = T(s.offline_mode ? "Local assistant (no AI)" : "AI connected"); });
     document.querySelectorAll(".js-halt").forEach((hb) => { hb.textContent = T(s.halted ? "Resume tools" : "Stop tools"); hb.onclick = async () => { await api("/stop", { method: "POST", body: { halt: !s.halted } }); boot(); }; });
     try { const n = (await api("/approvals")).filter((a) => a.status === "pending").length; if (n !== pendingCount) { pendingCount = n; const b = [...$("#nav").children].find((x, i) => TABS[i] === "Approvals"); if (b) { const d = b.querySelector(".dot"); if (d) d.remove(); if (n) b.append(h("span", { class: "dot" }, String(n))); } } } catch (_) {}
