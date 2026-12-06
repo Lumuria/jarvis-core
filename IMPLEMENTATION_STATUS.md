@@ -179,3 +179,8 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 ## Slice 15 - Desktop Automation Engine (IN PROGRESS)
 - Done: permission core (Risk classifier per call, session_grants, approval reason/category/target/expected/risk, grants API, UI approval card + grants list), `jarvis_core/desktop.py` (13 tools), Desktop control tab with honest timeline. Tests: tests/test_permissions.py (9), tests/test_desktop.py (12 pass + 1 Windows-only real Notepad test, skipped on Linux).
 - NOT done / NOT verified: real Windows run of the Notepad test (CI pending), UIA tools on real apps, job runner (multi-step + cancel), local-brain intents, run on the owner's PC.
+
+## Slice 16 - Advanced File/Folder Management (BUILT)
+- `jarvis_core/files.py`: 14 tools (see CHANGELOG). Writes are scoped by folder for limited session approvals; deletions never are. Every mutating result reports `verified`.
+- Tests: tests/test_files.py 11 pass (path escape, overwrite refusal, organize/undo, collision rename, duplicates, zip roundtrip, zip-slip + bomb, trash/restore, root refusal, session grant scope).
+- NOT verified: Windows-specific paths/locking (CI runs the same tests on Windows), very large folders, chat intents.
