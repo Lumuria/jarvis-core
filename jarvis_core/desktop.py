@@ -106,13 +106,17 @@ if WIN:
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.BringWindowToTop.argtypes = [wintypes.HWND]
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
     user32.IsWindow.argtypes = [wintypes.HWND]
     user32.IsIconic.argtypes = [wintypes.HWND]
     user32.IsZoomed.argtypes = [wintypes.HWND]
     user32.EnumChildWindows.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.LPARAM]
     user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
     user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -218,14 +222,26 @@ def _state(hwnd) -> dict:
 
 
 def focus(hwnd, tries=4) -> bool:
-    for _ in range(tries):
+    """Bring a window to the front. AttachThreadInput is used instead of a synthetic ALT tap: an ALT tap arms the target's menu bar and
+    swallows the next typed character (found on real Windows CI: 'jarvis' arrived as 'arvis'). ALT is only a last resort."""
+    for i in range(tries):
         if user32.IsIconic(hwnd):
             user32.ShowWindow(hwnd, 9)                                          # SW_RESTORE
-        user32.keybd_event(0x12, 0, 0, 0); user32.keybd_event(0x12, 0, 2, 0)     # ALT tap lifts Windows' foreground lock
-        user32.SetForegroundWindow(hwnd)
+        fg = user32.GetForegroundWindow()
+        cur = kernel32.GetCurrentThreadId()
+        fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+        attached = bool(fg_tid and fg_tid != cur and user32.AttachThreadInput(cur, fg_tid, True))
+        try:
+            if i >= 2:
+                user32.keybd_event(0x12, 0, 0, 0); user32.keybd_event(0x12, 0, 2, 0)
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(cur, fg_tid, False)
         time.sleep(0.15)
         if int(user32.GetForegroundWindow() or 0) == int(hwnd):
-            time.sleep(0.4)                                                    # let the app's input queue settle (first keystroke was lost on real Windows CI without this)
+            time.sleep(0.4)                                                    # let the app's input queue settle
             return True
     return False
 
