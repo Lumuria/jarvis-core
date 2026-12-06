@@ -225,6 +225,7 @@ def focus(hwnd, tries=4) -> bool:
         user32.SetForegroundWindow(hwnd)
         time.sleep(0.15)
         if int(user32.GetForegroundWindow() or 0) == int(hwnd):
+            time.sleep(0.4)                                                    # let the app's input queue settle (first keystroke was lost on real Windows CI without this)
             return True
     return False
 
