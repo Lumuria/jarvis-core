@@ -294,9 +294,10 @@ UIA_INVOKE = UIA_HEAD + (
     "'{\"found\":true,\"how\":\"none\"}'")
 UIA_TEXT = UIA_HEAD + (
     "$all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition);"
-    "$t='';foreach($e in $all){$p=$null;"
-    "if($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$p)){$t=$p.DocumentRange.GetText(20000);break};"
-    "if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$p)){$v=$p.Current.Value;if($v -ne ''){$t=$v;break}}};"
+    "$t='';foreach($e in $all){$p=$null;$c='';"
+    "if($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$p)){try{$c=$p.DocumentRange.GetText(20000)}catch{}};"
+    "if($c -eq ''){$q=$null;if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$q)){try{$c=$q.Current.Value}catch{}}};"
+    "if($c -ne '' -and $c.Length -gt $t.Length){$t=$c}};"
     "ConvertTo-Json -InputObject @{text=$t} -Compress")
 
 

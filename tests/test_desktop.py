@@ -85,7 +85,8 @@ def test_real_notepad_lifecycle():
         w = d.resolve("Notepad")
         assert d.focus(w["hwnd"])
         d.type_text("jarvis desktop test"); time.sleep(0.5)
-        assert "jarvis desktop test" in d.read_text(w["hwnd"])
+        got = d.read_text(w["hwnd"])
+        assert "jarvis desktop test" in got, (got, w, [x["title"] for x in d.list_windows()], d._uia(d.UIA_FIND, w["hwnd"], {"JV_NAME": "", "JV_MAX": "40"}))
         d.user32.ShowWindow(w["hwnd"], 6); time.sleep(0.4)
         assert d._state(w["hwnd"])["minimized"]
         d.user32.ShowWindow(w["hwnd"], 9); time.sleep(0.4)
