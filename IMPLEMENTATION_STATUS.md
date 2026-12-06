@@ -167,3 +167,11 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 **Tests:** tests/test_voice_js.py (17, real Node on the real app.js functions). Linux full suite + ASCII-locale run see commit CI.
 **NOT implemented / NOT verified:** wake word ("Hey Jarvis" without pressing anything), streaming/real-time duplex conversation, server-side or offline speech, Arabic dialect-quality recognition. Real browser microphone/speech-synthesis behaviour and Arabic Windows voices cannot be verified on CI.
+
+## Audit + Slice 14 (Arabic coverage, real exe run)
+
+- Audit: ruff F-rules clean (unused imports removed); real-process smoke of all main routes; security fixes: tunnel guard (requests carrying proxy headers reach only /webhook/whatsapp and /hooks/n8n, everything else 404 + audit `proxy.blocked`), n8n URL validation bug (link-local accepted), build_exe.bat flags aligned with CI (pypdf/docx).
+- Voice: removed the flawed transcript-based language detection (browser returns text in the mic language, so it cannot detect the spoken language). Now: explicit EN/AR button, low-confidence/empty results are not sent to the AI (conversation mode retries in the other language), best of 3 alternatives, pointer capture on hold-to-talk, 350 ms quiet gap after speech. Real microphone quality still NOT verifiable on CI.
+- Slice 14: `tx()` auto-translates literal UI text via I18N.ar in h() (~160 new entries); tests/test_i18n_js.py enforces coverage and runs tx() in Node. Known limit: server-provided dynamic text stays English; user content that exactly equals a UI label (e.g. a project named "System") is displayed translated in Arabic mode.
+- **Real exe run on Windows CI** (tests/ci/exe_smoke.py against dist/JARVIS.exe): 18/18 checks PASS (health, auth, local chat, static bundle, DOCX+TXT upload, Arabic/English search, monitor, integrations, backup create+verify, tunnel guard, single-instance exit 3, no traceback). CI run after commit: 300 passed / 3 skipped.
+- NOT verified: exe on the user's own PC, real AI provider (Slice 7 pending keys), Meta WhatsApp, n8n, NAS, microphone/browser speech.
