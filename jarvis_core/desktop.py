@@ -109,6 +109,8 @@ if WIN:
     user32.IsWindow.argtypes = [wintypes.HWND]
     user32.IsIconic.argtypes = [wintypes.HWND]
     user32.IsZoomed.argtypes = [wintypes.HWND]
+    user32.EnumChildWindows.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.LPARAM]
+    user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -314,9 +316,42 @@ def _uia(script: str, hwnd: int, env: dict | None = None, timeout=30):
         raise ToolError("UI Automation returned unreadable output") from None
 
 
+def _win32_edit_text(hwnd: int) -> str:
+    """Classic Edit/RichEdit child controls (Notepad, many dialogs): WM_GETTEXT with a timeout so a hung app cannot block JARVIS."""
+    found = []
+    cb = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(h, _):
+        buf = ctypes.create_unicode_buffer(256); user32.GetClassNameW(h, buf, 256)
+        if buf.value.lower().startswith(("edit", "richedit")):
+            found.append(h)
+        return True
+    user32.EnumChildWindows(hwnd, cb(each), 0)
+    best = ""
+    for h in found:
+        r = ctypes.c_size_t(0)
+        if not user32.SendMessageTimeoutW(h, 0x000E, 0, 0, 2, 500, ctypes.byref(r)):      # WM_GETTEXTLENGTH
+            continue
+        ln = min(int(r.value), 20000)
+        if ln <= 0:
+            continue
+        buf = ctypes.create_unicode_buffer(ln + 1)
+        if user32.SendMessageTimeoutW(h, 0x000D, ln + 1, ctypes.addressof(buf), 2, 500, ctypes.byref(r)) and len(buf.value) > len(best):
+            best = buf.value
+    return best
+
+
 def read_text(hwnd: int) -> str:
+    t = _win32_edit_text(hwnd) if WIN else ""
+    if t:
+        return t
     d = _uia(UIA_TEXT, hwnd)
-    return (d or {}).get("text") or ""
+    t = (d or {}).get("text") or ""
+    if t:
+        return t
+    els = _uia(UIA_FIND, hwnd, {"JV_NAME": "", "JV_MAX": "200"}) or []             # some apps expose the document text only as a control name
+    texts = [e["name"] for e in els if e.get("type") in ("Pane", "Document", "Edit", "Text") and len(e.get("name", "")) > 1]
+    return max(texts, key=len) if texts else ""
 
 
 # ------------------------------------------------------------------ tools
