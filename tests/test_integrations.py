@@ -283,3 +283,17 @@ def test_approval_pending_event_is_emitted(settings, n8n_server):
     app.executor.execute("fs_write", {"path": "a.txt", "content": "x"}, source="llm")
     app.integrations.process_outbox()
     assert Receiver.got and Receiver.got[-1][1]["event"] == "approval_pending"
+
+
+# ------------------------------------------------------------------ tunnel exposure guard
+def test_requests_arriving_through_a_proxy_can_only_reach_the_two_webhooks(settings):
+    app, c = mk(settings)
+    via = {"X-Forwarded-For": "203.0.113.9"}
+    anon = TestClient(app)
+    for path in ("/", "/api/health", "/api/status", "/api/integrations", "/api/approvals"):
+        assert anon.get(path, headers=via).status_code == 404, path
+    assert c.get("/api/integrations", headers=via).status_code == 404          # even WITH the right admin token
+    assert anon.get("/webhook/whatsapp", headers={"CF-Connecting-IP": "1.2.3.4"}, params={"hub.mode": "subscribe", "hub.verify_token": "x", "hub.challenge": "c"}).status_code in (200, 403)
+    assert anon.post("/hooks/n8n", content=b"{}", headers=via).status_code == 403   # reaches the handler (bad signature), not 404
+    assert c.get("/api/integrations").status_code == 200                         # direct localhost access unchanged
+    assert any(a["action"] == "proxy.blocked" for a in app.audit.list(30))

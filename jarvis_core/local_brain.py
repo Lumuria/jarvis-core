@@ -7,7 +7,7 @@ import re
 import time
 
 from .scheduler import parse_when
-from .memory import CATEGORIES, MemoryRefused
+from .memory import MemoryRefused
 from .monitoring import system_snapshot
 
 _AR = re.compile(r"[؀-ۿ]")

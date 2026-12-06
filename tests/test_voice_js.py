@@ -14,7 +14,7 @@ JS = r'''
 const src = require("fs").readFileSync(process.argv[2], "utf8");
 function grab(name) { const i = src.indexOf("function " + name + "("); let d = 0, j = src.indexOf("{", i);
   for (let k = j; k < src.length; k++) { if (src[k] === "{") d++; if (src[k] === "}" && --d === 0) return src.slice(i, k + 1); } }
-eval(grab("scriptRuns") + ";" + grab("nextMicLang") + ";" + grab("voiceCommand") + ";globalThis.f = {scriptRuns, nextMicLang, voiceCommand};");
+eval(grab("scriptRuns") + ";" + grab("otherMicLang") + ";" + grab("lowConfidence") + ";" + grab("bestAlternative") + ";" + grab("voiceCommand") + ";globalThis.f = {scriptRuns, otherMicLang, lowConfidence, bestAlternative, voiceCommand};");
 const [fn, ...args] = JSON.parse(process.argv[3]);
 console.log(JSON.stringify(f[fn](...args)));
 '''
@@ -47,12 +47,23 @@ def test_pure_arabic_pure_english_and_digits():
     assert [l for l, _ in call("scriptRuns", "الساعة 5 مساءً")] == ["ar"]      # digits stay with the surrounding run
 
 
-def test_mic_language_follows_the_speaker():
-    assert call("nextMicLang", "en-US", "ذكرني بالاجتماع") == "ar-SY"
-    assert call("nextMicLang", "ar-SY", "what time is it") == "en-US"
-    assert call("nextMicLang", "ar-SA", "مرحبا") == "ar-SA"            # keeps the user's chosen Arabic variant
-    assert call("nextMicLang", "en-GB", "hello") == "en-GB"
-    assert call("nextMicLang", "en-US", "12345 ?") == "en-US"          # no letters -> unchanged
+def test_mic_language_toggle_is_explicit():
+    assert call("otherMicLang", "en-US") == "ar-SY" and call("otherMicLang", "en-GB") == "ar-SY"
+    assert call("otherMicLang", "ar-SY") == "en-US" and call("otherMicLang", "ar-SA") == "en-US"
+
+
+def test_low_confidence_or_empty_results_are_not_sent_to_the_ai():
+    assert call("lowConfidence", "", 0.9) is True
+    assert call("lowConfidence", "   ", 0.9) is True
+    assert call("lowConfidence", "what time is it", 0.2) is True
+    assert call("lowConfidence", "what time is it", 0.93) is False
+    assert call("lowConfidence", "what time is it", 0) is False            # browsers that report no confidence are trusted
+
+
+def test_best_recognizer_alternative_is_chosen():
+    alts = [{"transcript": "weather in dama", "confidence": 0.4}, {"transcript": "weather in Damascus", "confidence": 0.8}, {"transcript": "x", "confidence": 0.1}]
+    assert call("bestAlternative", alts) == {"text": "weather in Damascus", "confidence": 0.8}
+    assert call("bestAlternative", []) == {"text": "", "confidence": 0}
 
 
 @pytest.mark.parametrize("said", ["stop", "Stop.", "Jarvis, stop", "hey jarvis stop!", "اسكت", "جارفس وقف", "يا جارفس كفى", "be quiet", "bye"])

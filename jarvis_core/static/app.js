@@ -90,12 +90,19 @@ function scriptRuns(t) {
   if (cur.trim()) runs.push([curLang || "en", cur.trim()]);
   return runs.filter(([, x]) => x);
 }
-// mic language follows what the person just said: Arabic speech -> next listen in Arabic, English -> English
-function nextMicLang(current, transcript) {
-  const ar = (transcript.match(/[؀-ۿ]/g) || []).length, en = (transcript.match(/[A-Za-z]/g) || []).length;
-  if (!ar && !en) return current;
-  if (ar > en) return current.startsWith("ar") ? current : "ar-SY";
-  return current.startsWith("en") ? current : "en-US";
+// The browser returns text in the script of the language the mic is set to, even if you spoke another language,
+// so the spoken language CANNOT be detected from the transcript. Instead: explicit EN/AR switch + a retry hint on low confidence.
+function otherMicLang(current) { return current.startsWith("ar") ? "en-US" : "ar-SY"; }
+function lowConfidence(text, confidence) {
+  const t = (text || "").trim();
+  if (!t) return true;
+  if (typeof confidence === "number" && confidence > 0 && confidence < 0.5) return true;
+  return false;
+}
+function bestAlternative(alts) {                      // alts: [{transcript, confidence}] from the recognizer
+  let best = null;
+  for (const a of alts || []) if (a && a.transcript && (!best || (a.confidence || 0) > (best.confidence || 0))) best = a;
+  return best ? { text: best.transcript.trim(), confidence: best.confidence || 0 } : { text: "", confidence: 0 };
 }
 // local voice commands that never go to the AI. "Jarvis ..." / "جارفس ..." prefix is stripped (this is NOT wake-word detection)
 function voiceCommand(text) {
@@ -151,14 +158,18 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let currentRec = null;
 function listenOnce(lang, onInterim) {
   return new Promise((resolve) => {
-    if (!SR) return resolve({ text: "", error: "unsupported" });
-    const rec = new SR(); rec.lang = lang; rec.interimResults = true; rec.continuous = false;
-    let text = "", error = "", done = false;
-    const finish = () => { if (!done) { done = true; currentRec = null; resolve({ text: text.trim(), error }); } };
-    rec.onresult = (e) => { let t = ""; for (const r of e.results) t += r[0].transcript; text = t; if (onInterim) onInterim(t); };
+    if (!SR) return resolve({ text: "", error: "unsupported", confidence: 0 });
+    const rec = new SR(); rec.lang = lang; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
+    let text = "", conf = 0, error = "", done = false;
+    const finish = () => { if (!done) { done = true; currentRec = null; resolve({ text: text.trim(), error, confidence: conf }); } };
+    rec.onresult = (e) => {
+      let t = "";
+      for (const r of e.results) { const b = bestAlternative(Array.from(r, (x) => ({ transcript: x.transcript, confidence: x.confidence }))); t += b.text + " "; if (r.isFinal) conf = b.confidence; }
+      text = t; if (onInterim) onInterim(t);
+    };
     rec.onerror = (e) => { error = e.error; };
     rec.onend = finish;
-    try { currentRec = rec; rec.start(); } catch (_) { currentRec = null; resolve({ text: "", error: "start-failed" }); }
+    try { currentRec = rec; rec.start(); } catch (_) { currentRec = null; resolve({ text: "", error: "start-failed", confidence: 0 }); }
   });
 }
 const stopListening = () => { try { if (currentRec) currentRec.stop(); } catch (_) {} };
@@ -217,7 +228,7 @@ const I18N = {
     "Integration log": "سجل التكاملات", "Approvals are never possible over WhatsApp - they stay in the dashboard.": "لا يمكن الموافقة على أي إجراء عبر واتساب - تبقى في لوحة التحكم.",
     "JARVIS signs every message (HMAC-SHA256). n8n can only notify, remember, add tasks or chat - never approve or run tools.": "جارفس يوقّع كل رسالة (HMAC-SHA256). n8n يستطيع فقط الإشعار والتذكر وإضافة مهام والمحادثة - لا الموافقة ولا تشغيل الأدوات.",
     "Your number(s), comma-separated": "رقمك/أرقامك مفصولة بفاصلة", "Forward alerts to WhatsApp (only inside the free 24 h window)": "إرسال التنبيهات إلى واتساب (ضمن نافذة الـ24 ساعة المجانية فقط)",
-    "Follow my language (mic switches Arabic/English)": "اتّبع لغتي (المايك يبدّل عربي/إنكليزي)",
+    "If not sure what I heard, try the other language (conversation mode)": "اتّبع لغتي (المايك يبدّل عربي/إنكليزي)",
     "Computer control": "التحكم بالجهاز", "Allowed apps": "التطبيقات المسموحة", "Turn off": "إيقاف", "Turn on...": "تشغيل...", Add: "إضافة", "None.": "لا يوجد.", "Deliberately not implemented": "غير منفّذ عمداً",
     "name, e.g. vscode": "الاسم مثلاً vscode", "Running apps JARVIS launched": "التطبيقات التي شغّلها جارفس",
     "ON - every action is shown in Approvals and waits for your approval.": "مفعّل - كل إجراء يظهر في الموافقات وينتظر موافقتك.",
@@ -390,28 +401,33 @@ async function talk() {
   };
   // hold-to-talk
   const lang = () => PREF.get("lang", "en-US");
+  const micLangBtn = h("button", { class: "pill", title: T("Microphone language: tap to switch English / Arabic"), "aria-label": "mic language", onclick: () => { PREF.set("lang", otherMicLang(lang())); micLangBtn.textContent = lang().startsWith("ar") ? "AR" : "EN"; setState("idle", T("Microphone language") + ": " + (lang().startsWith("ar") ? "العربية" : "English")); } }, lang().startsWith("ar") ? "AR" : "EN");
   const holdStart = async (ev) => {
     if (ev) ev.preventDefault();
     if (handsfree || busy || state === "listening") return;
     stopSpeaking(); beep("listen"); setState("listening", "Listening...");
     const r = await listenOnce(lang(), (t) => setState("listening", t));
-    if (r.text) { const vc = voiceCommand(r.text); if (vc.cmd === "stop") { setState("idle"); return; } if (PREF.get("autolang", true)) PREF.set("lang", nextMicLang(lang(), r.text)); setState("thinking"); await ask(vc.text); }
+    if (r.text) { const vc = voiceCommand(r.text); if (vc.cmd === "stop") { setState("idle"); return; } if (lowConfidence(r.text, r.confidence)) { setState("idle", T("Not sure I heard that right") + " (" + lang() + "). " + T("If you spoke the other language, press the EN/AR button.")); input.value = vc.text; return; } setState("thinking"); await ask(vc.text); }
     else setState("idle", MIC_ERR[r.error] || "I didn't hear anything. Hold the button while you speak.");
   };
   const holdStop = () => { if (!handsfree) stopListening(); };
-  micBtn.addEventListener("pointerdown", holdStart);
-  ["pointerup", "pointerleave", "pointercancel"].forEach((e) => micBtn.addEventListener(e, holdStop));
+  micBtn.addEventListener("pointerdown", (e) => { try { micBtn.setPointerCapture(e.pointerId); } catch (_) {} holdStart(e); });   // capture: sliding off the button no longer cuts the mic
+  ["pointerup", "pointercancel"].forEach((e) => micBtn.addEventListener(e, holdStop));
   // hands-free conversation loop
   const converse = async () => {
     while (handsfree) {
-      stopSpeaking(); setState("listening", "Listening...");
+      stopSpeaking(); await new Promise((res) => setTimeout(res, 350));      // let the speakers go quiet so the mic does not hear JARVIS itself
+      if (!handsfree) break; setState("listening", "Listening...");
       const r = await listenOnce(lang(), (t) => setState("listening", t));
       if (!handsfree) break;
       if (r.error && MIC_ERR[r.error] && r.error !== "no-speech" && r.error !== "aborted") { setState("idle", MIC_ERR[r.error]); handsfree = false; break; }
       if (r.text) {
         const vc = voiceCommand(r.text);
         if (vc.cmd === "stop") { handsfree = false; break; }                       // spoken "stop"/"اسكت" ends conversation mode locally
-        if (PREF.get("autolang", true)) PREF.set("lang", nextMicLang(lang(), r.text));
+        if (lowConfidence(r.text, r.confidence)) {                                  // don't send a probable mis-hearing to the AI
+          if (PREF.get("autolang", true)) { PREF.set("lang", otherMicLang(lang())); micLangBtn.textContent = lang().startsWith("ar") ? "AR" : "EN"; setState("listening", T("Didn't catch that - trying the other language. Say it again.")); }
+          continue;
+        }
         await ask(vc.text);
       } else await new Promise((res) => setTimeout(res, 400));
     }
@@ -437,7 +453,7 @@ async function talk() {
     h("div", { class: "stage" }, orb, h("div", { class: "stage-info" }, caption, mode)),
     log,
     h("div", { class: "dock" }, chips,
-      h("div", { class: "tools" }, convBtn, speakChk, stopBtn),
+      h("div", { class: "tools" }, convBtn, micLangBtn, speakChk, stopBtn),
       h("form", { class: "composer", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, micBtn, input, h("button", { type: "submit", class: "send" }, T("Send"))))));
   if (window._prefill) { input.value = window._prefill; window._prefill = ""; input.focus(); }
   const gl = LANG === "ar" || lang().startsWith("ar") ? "ar" : "en";
@@ -468,7 +484,7 @@ async function voiceSettings() {
       synth ? h("p", { class: "muted" }, VOICES.length + " voices detected on this device.") : h("p", { class: "err" }, "This browser has no speech synthesis.")),
     h("div", { class: "grid g2" }, picker("en", "English"), picker("ar", "Arabic")),
     h("div", { class: "panel" }, h("h3", {}, "Delivery"), slider("Speaking speed", "rate", 0.6, 1.4, 0.05, 1), slider("Pitch", "pitch", 0.6, 1.4, 0.05, 1), slider("Sound-effect volume", "sfxvol", 0, 1, 0.05, 0.5),
-      h("div", { class: "row", style: "margin-top:12px" }, chk("Speak replies", "speak", true), chk("Sound effects", "sound", true), chk("Follow my language (mic switches Arabic/English)", "autolang", true))),
+      h("div", { class: "row", style: "margin-top:12px" }, chk("Speak replies", "speak", true), chk("Sound effects", "sound", true), chk("If not sure what I heard, try the other language (conversation mode)", "autolang", true))),
     h("div", { class: "panel" }, h("h3", {}, "Microphone"), h("p", { class: "muted" }, "Language JARVIS listens for. Speech recognition uses the browser's online service, so it needs internet."), mic),
     h("div", { class: "panel" }, h("h3", {}, "How JARVIS greets you"),
       h("p", { class: "muted" }, "Spoken when the Talk screen opens: \"Good morning / afternoon / evening, <title> <name>\"."),

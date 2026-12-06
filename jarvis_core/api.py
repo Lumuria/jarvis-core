@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -19,12 +19,12 @@ from .local_brain import LocalAssistant
 from .db import Database
 from .agents import AGENTS, AgentRunner
 from .computer import ComputerControl
-from .integrations import SECRETS as INTEG_SECRETS, MAX_BODY, IntegrationError, Integrations
+from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
 from .memory import CATEGORIES, MemoryRefused, MemoryStore
 from .monitoring import system_snapshot
-from .scheduler import Scheduler, WindowsToast, get_tz, parse_when
+from .scheduler import Scheduler, WindowsToast, get_tz
 from .startup import StartupManager
 from .backup import BackupError, BackupManager
 from .router import COMPAT, AnthropicProvider, GeminiProvider, ModelSpec, OpenAICompatProvider, OpenAIProvider, Router
@@ -205,8 +205,17 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     limiter = Limiter()
     app.audit.log("system", "system.start", {"providers": [n for n, p in app.router_.providers.items() if p.available()]})
 
+    PUBLIC_VIA_PROXY = ("/webhook/whatsapp", "/hooks/n8n")
+    PROXY_HEADERS = ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded")
+
     @app.middleware("http")
     async def headers(request: Request, call_next):
+        # A tunnel (Cloudflare/ngrok/reverse proxy) runs on this PC, so every request looks like 127.0.0.1.
+        # Anything that arrives through one may ONLY reach the two signed webhooks - never the dashboard or /api.
+        if any(h in request.headers for h in PROXY_HEADERS) and request.url.path not in PUBLIC_VIA_PROXY:
+            from fastapi.responses import PlainTextResponse
+            app.audit.log("anonymous", "proxy.blocked", {"path": request.url.path[:80]}, ok=False)
+            return PlainTextResponse("not found", status_code=404)
         resp = await call_next(request)
         resp.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
         resp.headers["X-Content-Type-Options"] = "nosniff"
