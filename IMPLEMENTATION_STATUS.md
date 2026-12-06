@@ -187,3 +187,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Slice 17 - Secure PowerShell & Windows Ops (BUILT, Windows CI pending)
 - `jarvis_core/winops.py`; tests/test_winops.py (57 classifier/policy pass everywhere; 2 real-PowerShell tests Windows-only). Known limit: the classifier is a heuristic deny-list plus ConstrainedLanguage; it is not a sandbox. Anything unknown becomes L3 with the exact script shown.
+
+## Slice 18 - Email / Gmail (BUILT, simulated Google only)
+- `jarvis_core/mail.py`, routes /api/email*, tests/test_mail.py (20). Real Gmail: unverified until the owner creates a Google OAuth Desktop client and connects. Outlook not implemented. Attachments not supported.

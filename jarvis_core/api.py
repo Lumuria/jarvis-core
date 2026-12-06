@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,7 @@ from .computer import ComputerControl
 from .desktop import Desktop
 from .files import Files
 from .winops import WinOps
+from .mail import Mail, MailError
 from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
@@ -149,6 +150,11 @@ class WaIn(BaseModel):
     forward_alerts: bool = False
 
 
+class MailClientIn(BaseModel):
+    client_id: str = Field(..., min_length=1, max_length=300)
+    client_secret: str = Field(..., min_length=1, max_length=300)
+
+
 class SecretIn(BaseModel):
     value: str = Field(..., min_length=1, max_length=1000)
 
@@ -205,6 +211,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.desktop = Desktop(app.computer, app.executor, app.audit)
     app.files = Files(app.executor, app.audit)
     app.winops = WinOps(app.computer, app.executor, app.audit)
+    app.mail = Mail(s, app.executor, app.audit)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
@@ -475,6 +482,48 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             return app.monitor.set_thresholds(b)
         except MonitorError as e:
             raise HTTPException(422, str(e))
+
+    # ---- email (Gmail OAuth2)
+    @app.get("/api/email", dependencies=A)
+    def email_status():
+        return app.mail.status()
+
+    @app.put("/api/email/client", dependencies=A)
+    def email_client(b: MailClientIn):
+        try:
+            app.mail.set_client(b.client_id.strip(), b.client_secret.strip())
+        except MailError as e:
+            raise HTTPException(422, str(e))
+        return {"ok": True}                                   # write-only
+
+    @app.post("/api/email/connect", dependencies=A)
+    def email_connect(request: Request):
+        redirect = f"http://{request.url.hostname}:{request.url.port or 80}/api/email/oauth/callback"
+        try:
+            return {"auth_url": app.mail.p.start(redirect), "redirect_uri": redirect, "note": "Add this exact redirect URI to the OAuth client in Google Cloud if it asks."}
+        except MailError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/email/oauth/callback", response_class=HTMLResponse)
+    def email_callback(state: str = Query("", max_length=200), code: str = Query("", max_length=2000), error: str = Query("", max_length=200)):
+        # reached by the browser redirect from Google (no bearer header possible); protected by the one-time state + PKCE verifier
+        def page(msg, ok):
+            return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>JARVIS</title><body style='font-family:sans-serif;background:#0b1220;color:#e6edf7;padding:40px'><h2>{'Gmail connected' if ok else 'Gmail not connected'}</h2><p>{msg}</p>", status_code=200 if ok else 400)
+        if error or not code:
+            app.audit.log("user", "mail.connect_failed", {"reason": "denied"}, ok=False)
+            return page("Google did not grant access.", False)
+        try:
+            app.mail.p.finish(state, code)
+        except MailError:
+            app.audit.log("user", "mail.connect_failed", {"reason": "rejected"}, ok=False)
+            return page("The sign-in attempt was not valid. Start again from JARVIS.", False)
+        app.audit.log("user", "mail.connected", {})
+        return page("You can close this tab and return to JARVIS.", True)
+
+    @app.post("/api/email/disconnect", dependencies=A)
+    def email_disconnect():
+        app.audit.log("user", "mail.disconnected", {})
+        return {"removed": app.mail.p.disconnect()}
 
     # ---- computer control
     @app.get("/api/computer", dependencies=A)

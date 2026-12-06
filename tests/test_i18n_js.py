@@ -19,7 +19,7 @@ def i18n_keys():
 
 
 # literal UI text intentionally NOT translated (examples, technical names, brands, numbers)
-ALLOWED = {"Get-Process | Sort-Object CPU -Descending | Select-Object -First 5", "+963912345678", "109876543210", "192.168.1.10  /  https://example.com", "en-US", "http://localhost:5678/webhook/jarvis", "Mahmoud", "Mrs", "HTTP(S)",
+ALLOWED = {"Client ID", "Client secret", "Get-Process | Sort-Object CPU -Descending | Select-Object -First 5", "+963912345678", "109876543210", "192.168.1.10  /  https://example.com", "en-US", "http://localhost:5678/webhook/jarvis", "Mahmoud", "Mrs", "HTTP(S)",
            "Microsoft Edge", "n8n ", "POST → ", "Webhook → ", " code block. ", " link ", " memories stored", "اسمك بالعربي", "WhatsApp Business (Meta Cloud API) ",
            "C:\\\\Program Files\\\\...\\\\app.exe", "D:\\\\JarvisBackups  or  \\\\\\\\nas\\\\share\\\\jarvis", "action prefix, e.g. tool.",
            "JARVIS uses the voices installed on your PC. For the most realistic free voices, open JARVIS in ",
