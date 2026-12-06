@@ -19,6 +19,7 @@ from .local_brain import LocalAssistant
 from .db import Database
 from .agents import AGENTS, AgentRunner
 from .computer import ComputerControl
+from .desktop import Desktop
 from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
@@ -72,6 +73,7 @@ class ToolIn(BaseModel):
 
 class ApproveIn(BaseModel):
     confirm_text: str = ""
+    session_minutes: int = Field(0, ge=0, le=60)   # >0: also pre-approve the same action category on the same target for N minutes (level 2 only)
 
 
 class HaltIn(BaseModel):
@@ -198,6 +200,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.monitor = Monitor(s, app.db, app.audit, app.scheduler)
     app.executor.monitor = app.monitor
     app.computer = ComputerControl(s, app.audit, app.executor)
+    app.desktop = Desktop(app.computer, app.executor, app.audit)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
@@ -602,7 +605,15 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
 
     @app.post("/api/approvals/{aid}/approve", dependencies=A)
     def approve(aid: str, b: ApproveIn):
-        return app.executor.approve(aid, b.confirm_text)
+        return app.executor.approve(aid, b.confirm_text, session_minutes=b.session_minutes)
+
+    @app.get("/api/grants", dependencies=A)
+    def grants():
+        return app.executor.list_grants()
+
+    @app.delete("/api/grants/{gid}", dependencies=A)
+    def grant_revoke(gid: str):
+        return app.executor.revoke_grant(gid)
 
     @app.post("/api/approvals/{aid}/reject", dependencies=A)
     def reject(aid: str):

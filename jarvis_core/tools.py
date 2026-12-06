@@ -34,6 +34,22 @@ class Tool:
     schema: dict  # arg -> {"type": "string|integer|boolean", "required": bool}
     handler: Callable
     quiet: tuple = ()          # argument names that must never be written to the audit log (only their length)
+    risk: Callable | None = None   # optional risk-based classifier: risk(args) -> Risk. Overrides the static level for THAT call
+
+
+@dataclass
+class Risk:
+    """Result of classifying ONE concrete call. level 1 auto, 2 approval, 3 strict approval; 0 = refuse outright."""
+    level: int
+    category: str = ""          # action category, used to scope session approvals (e.g. "desktop.input")
+    target: str = ""            # application / file / window the action touches ("" = none)
+    expected: str = ""          # human-readable expected effect shown in the approval card
+    deny: str = ""              # non-empty -> the call is refused with this message (never approvable)
+
+
+MAX_SESSION_MIN = 60
+MAX_SESSION_USES = 100
+NO_SESSION_CATEGORIES = ("admin", "email.send", "files.delete", "security", "finance", "software")   # prefixes that can never be pre-approved
 
 
 # ---------------------------------------------------------------- sandbox
@@ -133,7 +149,18 @@ class ToolExecutor:
         return hashlib.sha256(json.dumps([tool, args], sort_keys=True).encode()).hexdigest()
 
     # -- public API
-    def execute(self, tool: str, args: dict, source: str = "user") -> dict:
+    def classify(self, t: Tool, args: dict) -> Risk:
+        if t.risk is None:
+            return Risk(t.level, category=t.name)
+        r = t.risk(args)
+        return r if isinstance(r, Risk) else Risk(t.level, category=t.name)
+
+    def _active_grant(self, category: str, target: str):
+        now = time.time()
+        return self.db.one("SELECT * FROM session_grants WHERE revoked=0 AND expires>? AND uses<max_uses AND category=? AND target=? ORDER BY expires DESC LIMIT 1",
+                           (now, category, target))
+
+    def execute(self, tool: str, args: dict, source: str = "user", reason: str = "") -> dict:
         t = self.tools.get(tool)
         if not t:
             return {"status": "error", "error": f"unknown tool '{tool}'"}
@@ -142,22 +169,34 @@ class ToolExecutor:
             return {"status": "error", "error": "execution halted by stop switch"}
         try:
             self._validate(t, args)
+            risk = self.classify(t, args)
         except ToolError as e:
             self.audit.log(source, "tool.invalid", {"tool": tool, "error": str(e)}, ok=False)
             return {"status": "error", "error": str(e)}
-        if t.level == 1:
+        if risk.deny:
+            self.audit.log(source, "tool.denied_by_policy", {"tool": tool, "why": risk.deny[:200]}, ok=False)
+            return {"status": "error", "error": "refused by policy: " + risk.deny}
+        level = max(1, min(3, risk.level))
+        if level == 1:
             return self._run(t, args, source)
+        if level == 2 and risk.category:
+            g = self._active_grant(risk.category, risk.target)
+            if g:
+                self.db.execute("UPDATE session_grants SET uses=uses+1 WHERE id=?", (g["id"],))
+                self.audit.log(source, "session_grant.used", {"grant": g["id"], "tool": tool, "category": risk.category, "target": risk.target})
+                return self._run(t, args, f"session:{g['id']}")
         aid = secrets.token_urlsafe(6)
         now = time.time()
-        self.db.execute("INSERT INTO approvals(id,tool,args_json,args_hash,level,status,source,requested,expires) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (aid, tool, json.dumps(args), self._ahash(tool, args), t.level, "pending", source, now, now + self.settings.approval_ttl_s))
-        self.audit.log(source, "approval.requested", {"id": aid, "tool": tool, "level": t.level, "args": self._audit_args(tool, args)})
+        self.db.execute("INSERT INTO approvals(id,tool,args_json,args_hash,level,status,source,requested,expires,reason,category,target,expected,risk) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (aid, tool, json.dumps(args), self._ahash(tool, args), level, "pending", source, now, now + self.settings.approval_ttl_s,
+                         (reason or "")[:300], risk.category, risk.target, (risk.expected or t.description)[:400], {1: "low", 2: "medium", 3: "high"}[level]))
+        self.audit.log(source, "approval.requested", {"id": aid, "tool": tool, "level": level, "category": risk.category, "target": risk.target, "args": self._audit_args(tool, args)})
         if self.hook:
-            self.hook("approval_pending", tool, f"approval id {aid} (level {t.level}) is waiting in the dashboard")
-        return {"status": "pending_approval", "approval_id": aid, "level": t.level,
-                "message": f"Level {t.level} action requires approval" + (f"; confirm with text 'APPROVE {aid}'" if t.level == 3 else "")}
+            self.hook("approval_pending", tool, f"approval id {aid} (level {level}) is waiting in the dashboard")
+        return {"status": "pending_approval", "approval_id": aid, "level": level,
+                "message": f"Level {level} action requires approval" + (f"; confirm with text 'APPROVE {aid}'" if level == 3 else "")}
 
-    def approve(self, aid: str, confirm_text: str = "", actor="user") -> dict:
+    def approve(self, aid: str, confirm_text: str = "", actor="user", session_minutes: int = 0) -> dict:
         a = self.db.one("SELECT * FROM approvals WHERE id=?", (aid,))
         if not a:
             return {"status": "error", "error": "unknown approval"}
@@ -177,10 +216,26 @@ class ToolExecutor:
             return {"status": "error", "error": "arguments changed since request"}
         if self.halted:
             return {"status": "error", "error": "execution halted by stop switch"}
+        grant = None
+        if session_minutes:
+            if a["level"] != 2:
+                return {"status": "error", "error": "session approval is only possible for level 2 actions (never level 3)"}
+            if not a.get("category") or a["category"].startswith(NO_SESSION_CATEGORIES):
+                return {"status": "error", "error": "this action category can never be pre-approved for a session"}
+            if not a.get("target"):
+                return {"status": "error", "error": "session approval needs a specific target application/file; this action has none"}
+            mins = max(1, min(int(session_minutes), MAX_SESSION_MIN))
+            gid = secrets.token_urlsafe(5); now = time.time()
+            self.db.execute("INSERT INTO session_grants(id,category,target,created,expires,max_uses,source_approval) VALUES(?,?,?,?,?,?,?)",
+                            (gid, a["category"], a["target"], now, now + mins * 60, MAX_SESSION_USES, aid))
+            grant = {"id": gid, "category": a["category"], "target": a["target"], "minutes": mins, "max_uses": MAX_SESSION_USES}
+            self.audit.log(actor, "session_grant.created", grant)
         self.db.execute("UPDATE approvals SET status='approved',decided=? WHERE id=?", (time.time(), aid))
         self.audit.log(actor, "approval.approved", {"id": aid, "tool": a["tool"]})
         res = self._run(t, args, f"approved:{a['source']}")
         self.db.execute("UPDATE approvals SET result_json=? WHERE id=?", (json.dumps(res, default=str)[:MAX_OUT], aid))
+        if grant:
+            res = {**res, "session_grant": grant}
         return res
 
     def reject(self, aid: str, actor="user") -> dict:
@@ -192,7 +247,7 @@ class ToolExecutor:
         return {"status": "rejected"}
 
     def list_approvals(self, status=None):
-        rows = self.db.query("SELECT id,tool,args_json,level,status,source,requested,expires,decided FROM approvals"
+        rows = self.db.query("SELECT id,tool,args_json,level,status,source,requested,expires,decided,reason,category,target,expected,risk FROM approvals"
                              + (" WHERE status=?" if status else "") + " ORDER BY requested DESC LIMIT 100", (status,) if status else ())
         now = time.time()
         for r in rows:
@@ -200,7 +255,20 @@ class ToolExecutor:
                 r["status"] = "expired"
         return rows
 
+    def list_grants(self):
+        now = time.time()
+        return [{**g, "active": not g["revoked"] and g["expires"] > now and g["uses"] < g["max_uses"]}
+                for g in self.db.query("SELECT * FROM session_grants ORDER BY created DESC LIMIT 50")]
+
+    def revoke_grant(self, gid: str, actor="user") -> dict:
+        n = self.db.execute("UPDATE session_grants SET revoked=1 WHERE id=? AND revoked=0", (gid,)).rowcount
+        if n:
+            self.audit.log(actor, "session_grant.revoked", {"id": gid})
+        return {"status": "revoked" if n else "error", **({} if n else {"error": "no such active grant"})}
+
     def set_halt(self, halted: bool, actor="user"):
+        if halted:   # STOP also withdraws every session pre-approval
+            self.db.execute("UPDATE session_grants SET revoked=1 WHERE revoked=0")
         self.halted = halted
         self.audit.log(actor, "system.halt" if halted else "system.resume", {})
 

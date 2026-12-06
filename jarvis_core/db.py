@@ -55,7 +55,12 @@ CREATE TABLE IF NOT EXISTS projects(
 CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'todo',
   priority INTEGER NOT NULL DEFAULT 2, due TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS session_grants(
+  id TEXT PRIMARY KEY, category TEXT NOT NULL, target TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL,
+  max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0, source_approval TEXT);
 """
+# columns added after 0.14.0 (CREATE TABLE IF NOT EXISTS never alters an existing table)
+MIGRATIONS = {"approvals": [("reason", "TEXT"), ("category", "TEXT"), ("target", "TEXT"), ("expected", "TEXT"), ("risk", "TEXT")]}
 
 
 class Database:
@@ -66,6 +71,11 @@ class Database:
         self._depth = 0
         with self.lock:
             self.conn.executescript(SCHEMA)
+            for table, cols in MIGRATIONS.items():
+                have = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall()}
+                for name, typ in cols:
+                    if name not in have:
+                        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
 
     def execute(self, sql, params=()):
         with self.lock:
