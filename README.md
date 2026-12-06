@@ -6,12 +6,8 @@ Incremental build of the JARVIS spec (`docs/SPEC_ORIGINAL.md`, kept verbatim). *
 ```bash
 pip install -r requirements.txt
 python -m jarvis_core                    # http://127.0.0.1:8765, admin token in data/admin.token
-python -m pytest -q tests                # 46 tests
+python -m pytest -q                      # full suite (see CI for the current count)
 ```
-Open the URL, paste the token, then open the **AI Providers** tab, paste an API key and press **Save & test**. Without a key chat runs in a clearly-labelled OFFLINE mode. (Environment variables `JARVIS_*_API_KEY` also work; see `.env.example`.)
+**Full usage + modification guide: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).** Honest per-feature status and test evidence: [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md). Keys are entered only in Settings > AI providers (never in chat, Git or env files).
 
-## What works now
-Auth + rate limiting | model router (3 provider adapters, tiers, fallback, budget guard) | persistent memory (FTS5, dedupe, versions, secret refusal) | permission-gated tools (approvals, sandbox, stop switch) | hash-chained audit | projects/tasks | usage/cost | dashboard.
-
-## Not built (do not assume)
-Multi-agent execution, WhatsApp, voice, browser/desktop control, remote monitoring, n8n, semantic memory, RBAC, PostgreSQL. Provider adapters were tested against mocked HTTP only; no live LLM call has been made in this environment (no API keys).
+Only what the dashboard's capability table lists as operational is operational. No live LLM, Meta WhatsApp or n8n call has been verified yet (see the guide).
