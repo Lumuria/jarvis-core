@@ -13,5 +13,8 @@ jobs:
         continue-on-error: true
         run: python tests/ci/dpapi_wronguser.py
       - run: pyinstaller --noconfirm --onefile --name JARVIS --collect-submodules uvicorn --collect-submodules pypdf --collect-data docx --collect-submodules docx --add-data "jarvis_core/static;jarvis_core/static" --add-data "docs/requirements.json;docs" run_jarvis.py
+      - name: Run the REAL JARVIS.exe and drive it over HTTP (smoke test)
+        run: python tests/ci/exe_smoke.py dist/JARVIS.exe
+        timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         with: { name: JARVIS-windows, path: dist/JARVIS.exe }
