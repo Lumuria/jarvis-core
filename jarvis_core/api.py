@@ -26,6 +26,7 @@ from .winops import WinOps
 from .mail import Mail, MailError
 from .browser import Browser
 from .vision import Vision
+from .calendar_ import Calendar, CalendarError
 from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
@@ -90,6 +91,21 @@ class ProviderIn(BaseModel):
     api_key: str | None = Field(None, max_length=500)
     models: str | None = Field(None, max_length=500)
     free: bool | None = None
+
+
+class EventIn(BaseModel):
+    title: str | None = None
+    start: str | None = None
+    end: str | None = None
+    tz: str | None = None
+    location: str | None = None
+    notes: str | None = None
+    recurrence: str | None = None
+    reminder_min: int | None = None
+
+
+class IcsIn(BaseModel):
+    text: str
 
 
 class ReminderIn(BaseModel):
@@ -228,6 +244,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.mail = Mail(s, app.executor, app.audit)
     app.browser = Browser(app.computer, app.executor, app.audit, s.data_dir)
     app.vision = Vision(app.computer, app.executor, app.audit, s.data_dir)
+    app.calendar = Calendar(app.db, app.audit, app.scheduler, app.executor)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.orchestrator = Orchestrator(app.db, app.agents, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
@@ -844,6 +861,54 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             except ValueError as e:
                 raise HTTPException(422, f"bad time: {e}")
         return fallback
+
+    def _cal(fn):
+        try:
+            return fn()
+        except (CalendarError, ValueError) as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/calendar/events", dependencies=A)
+    def cal_events(start: str | None = None, end: str | None = None):
+        from .calendar_ import parse_dt
+        def go():
+            s, e = (parse_dt(start), parse_dt(end)) if start and end else app.calendar.day_bounds(None)
+            return app.calendar.between(s, e)
+        return _cal(go)
+
+    @app.post("/api/calendar/events", dependencies=A)
+    def cal_add(b: EventIn):
+        return _cal(lambda: app.calendar.add(b.title or "", b.start, b.end, b.tz, b.location or "", b.notes or "", b.recurrence or "none", b.reminder_min or 0, "user"))
+
+    @app.patch("/api/calendar/events/{eid}", dependencies=A)
+    def cal_edit(eid: int, b: EventIn):
+        r = _cal(lambda: app.calendar.update(eid, "user", **b.model_dump(exclude_none=True)))
+        if not r:
+            raise HTTPException(404, "no such event")
+        return r
+
+    @app.delete("/api/calendar/events/{eid}", dependencies=A)
+    def cal_del(eid: int):
+        if not app.calendar.delete(eid, "user"):
+            raise HTTPException(404, "no such event")
+        return {"ok": True}
+
+    @app.get("/api/calendar/free", dependencies=A)
+    def cal_free(day: str | None = None, minutes: int = 30):
+        return {"slots": _cal(lambda: app.calendar.free(day, minutes))}
+
+    @app.get("/api/calendar/briefing", dependencies=A)
+    def cal_brief(day: str | None = None):
+        return _cal(lambda: app.calendar.briefing(day))
+
+    @app.get("/api/calendar/export", dependencies=A)
+    def cal_export():
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse(app.calendar.export_ics(), media_type="text/calendar")
+
+    @app.post("/api/calendar/import", dependencies=A)
+    def cal_import(b: IcsIn):
+        return _cal(lambda: app.calendar.import_ics(b.text, "user"))
 
     @app.get("/api/reminders", dependencies=A)
     def rem_list(all: bool = False):

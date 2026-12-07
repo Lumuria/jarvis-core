@@ -24,6 +24,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text);
 CREATE TABLE IF NOT EXISTS agent_runs(
   id TEXT PRIMARY KEY, ts REAL NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL, mode TEXT, result TEXT,
   steps TEXT, tokens_in INTEGER, tokens_out INTEGER, provider TEXT, model TEXT, project TEXT, chain_id TEXT);
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, start_ts REAL NOT NULL, end_ts REAL NOT NULL, tz TEXT, location TEXT, notes TEXT,
+  recurrence TEXT NOT NULL DEFAULT 'none', reminder_min INTEGER NOT NULL DEFAULT 0, reminder_id INTEGER, status TEXT NOT NULL DEFAULT 'active',
+  uid TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS events_start ON events(start_ts);
 CREATE TABLE IF NOT EXISTS workflows(
   id TEXT PRIMARY KEY, ts REAL NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, plan TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0,
   steps TEXT NOT NULL DEFAULT '[]', result TEXT, project TEXT, actor TEXT, pending TEXT, updated REAL);

@@ -199,3 +199,8 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Slice 21 - Agent orchestration (BUILT, simulated model)
 - `jarvis_core/orchestrator.py`, new roles in agents.py, table `workflows`, routes /api/workflows*. Quality of real AI plans/verdicts is unknown until a real provider is connected.
+
+## Slice 22 - Calendar & productivity (BUILT, local only)
+- ✅ jarvis_core/calendar_.py + `events` table; API /api/calendar/{events,free,briefing,export,import}; UI Reminders > Calendar.
+- ✅ Tested (tests/test_calendar.py, 10): recurrence expansion, free slots, conflicts, reminder link/removal, ICS roundtrip + dedupe + hostile text, approval gating with CONFLICT on the card, policy refusal of bad input, API CRUD/errors.
+- ❓ Not implemented: Google/Outlook calendar sync (needs extra OAuth scope), TZID in imported ICS, exceptions/EXDATE, attendees/invitations, all-day UI.
