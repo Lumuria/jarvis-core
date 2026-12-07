@@ -190,3 +190,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Slice 18 - Email / Gmail (BUILT, simulated Google only)
 - `jarvis_core/mail.py`, routes /api/email*, tests/test_mail.py (20). Real Gmail: unverified until the owner creates a Google OAuth Desktop client and connects. Outlook not implemented. Attachments not supported.
+
+## Slice 19 - Browser automation (BUILT)
+- `jarvis_core/browser.py` (CDP over `websockets`), tests/test_browser.py (policy pure + 8 real-browser tests, skipped when no Chrome/Edge). Found+fixed during testing: CDP event handlers ran on the reader thread and deadlocked (10 s stalls). Isolated profile only; no access to the user's real browser sessions.

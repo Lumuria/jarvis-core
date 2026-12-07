@@ -23,6 +23,7 @@ from .desktop import Desktop
 from .files import Files
 from .winops import WinOps
 from .mail import Mail, MailError
+from .browser import Browser
 from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
 from .tools import ToolError
@@ -212,6 +213,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.files = Files(app.executor, app.audit)
     app.winops = WinOps(app.computer, app.executor, app.audit)
     app.mail = Mail(s, app.executor, app.audit)
+    app.browser = Browser(app.computer, app.executor, app.audit, s.data_dir)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
@@ -675,6 +677,8 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     @app.post("/api/stop", dependencies=A)
     def stop(b: HaltIn):
         app.executor.set_halt(b.halt)
+        if b.halt:
+            app.browser.stop()                                  # STOP also closes JARVIS's browser
         return {"halted": app.executor.halted}
 
     # ---- audit / usage / providers
