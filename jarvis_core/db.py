@@ -24,6 +24,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text);
 CREATE TABLE IF NOT EXISTS agent_runs(
   id TEXT PRIMARY KEY, ts REAL NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL, mode TEXT, result TEXT,
   steps TEXT, tokens_in INTEGER, tokens_out INTEGER, provider TEXT, model TEXT, project TEXT, chain_id TEXT);
+CREATE TABLE IF NOT EXISTS workflows(
+  id TEXT PRIMARY KEY, ts REAL NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, plan TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0,
+  steps TEXT NOT NULL DEFAULT '[]', result TEXT, project TEXT, actor TEXT, pending TEXT, updated REAL);
 CREATE TABLE IF NOT EXISTS monitor_checks(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, port INTEGER, interval_s INTEGER NOT NULL,
   timeout_s REAL NOT NULL, verify_tls INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);

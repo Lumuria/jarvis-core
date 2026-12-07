@@ -196,3 +196,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Slice 20 - Visual desktop understanding (BUILT, Windows CI pending)
 - `jarvis_core/vision.py`, tests/test_vision.py (7 pass + 2 Windows-only). OCR availability depends on installed Windows language packs; reported by `vision_status`.
+
+## Slice 21 - Agent orchestration (BUILT, simulated model)
+- `jarvis_core/orchestrator.py`, new roles in agents.py, table `workflows`, routes /api/workflows*. Quality of real AI plans/verdicts is unknown until a real provider is connected.

@@ -18,6 +18,7 @@ from .config import PROVIDERS, Settings, parse_models
 from .local_brain import LocalAssistant
 from .db import Database
 from .agents import AGENTS, AgentRunner
+from .orchestrator import Orchestrator, WorkflowError
 from .computer import ComputerControl
 from .desktop import Desktop
 from .files import Files
@@ -115,6 +116,17 @@ class AgentRunIn(BaseModel):
     task: str = Field(..., min_length=1, max_length=4000)
     agent: str | None = Field(None, max_length=40)
     chain: list[str] | None = Field(None, max_length=4)
+    project: str | None = Field(None, max_length=80)
+
+
+class WorkflowStepIn(BaseModel):
+    agent: str = Field(..., max_length=40)
+    task: str = Field(..., min_length=1, max_length=2000)
+
+
+class WorkflowIn(BaseModel):
+    goal: str = Field(..., min_length=1, max_length=4000)
+    steps: list[WorkflowStepIn] | None = Field(None, max_length=6)
     project: str | None = Field(None, max_length=80)
 
 
@@ -217,6 +229,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.browser = Browser(app.computer, app.executor, app.audit, s.data_dir)
     app.vision = Vision(app.computer, app.executor, app.audit, s.data_dir)
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
+    app.orchestrator = Orchestrator(app.db, app.agents, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
     app.scheduler.hook = app.integrations.on_notification
@@ -581,6 +594,41 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         if not r:
             raise HTTPException(404, "no such run")
         return r
+
+    # ---- workflows (central orchestrator)
+    @app.post("/api/workflows", dependencies=A)
+    async def wf_create(b: WorkflowIn):
+        try:
+            return await app.orchestrator.create(b.goal, [x.model_dump() for x in b.steps] if b.steps else None, b.project)
+        except WorkflowError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/workflows", dependencies=A)
+    def wf_list():
+        return app.orchestrator.list()
+
+    @app.get("/api/workflows/{wid}", dependencies=A)
+    def wf_get(wid: str):
+        r = app.orchestrator.get(wid)
+        if not r:
+            raise HTTPException(404, "no such workflow")
+        return r
+
+    @app.post("/api/workflows/{wid}/resume", dependencies=A)
+    async def wf_resume(wid: str):
+        try:
+            return await app.orchestrator.resume(wid)
+        except KeyError:
+            raise HTTPException(404, "no such workflow")
+        except WorkflowError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/workflows/{wid}/cancel", dependencies=A)
+    def wf_cancel(wid: str):
+        try:
+            return app.orchestrator.cancel(wid)
+        except KeyError:
+            raise HTTPException(404, "no such workflow")
 
     # ---- documents + unified search
     @app.get("/api/documents", dependencies=A)
