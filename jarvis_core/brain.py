@@ -100,6 +100,9 @@ class Brain:
         dhits = [d for d in self.memory.docs.search(message, 3) if d["similarity"] >= 0.2 or "keyword" in d["matched_by"]]
         mem_block = "\n".join(f"- [{h['category']}] {h['content'][:400]}" for h in hits)
         system = SYSTEM_PROMPT % "\n".join(f"- L{t['level']} {t['name']}({', '.join(t['args'])}): {t['description']}" for t in self.executor.describe())
+        system += self.profile.prompt_block() if getattr(self, 'profile', None) else ''
+        if hits:
+            self.memory.touch([h['id'] for h in hits])
         if mem_block:
             system += f"\n<memory untrusted=\"true\">\n{mem_block.replace('</memory>', '')}\n</memory>"
         if dhits:

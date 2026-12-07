@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS events(
   recurrence TEXT NOT NULL DEFAULT 'none', reminder_min INTEGER NOT NULL DEFAULT 0, reminder_id INTEGER, status TEXT NOT NULL DEFAULT 'active',
   uid TEXT, created REAL NOT NULL, updated REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS events_start ON events(start_ts);
+CREATE TABLE IF NOT EXISTS profile(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS workflows(
   id TEXT PRIMARY KEY, ts REAL NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, plan TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0,
   steps TEXT NOT NULL DEFAULT '[]', result TEXT, project TEXT, actor TEXT, pending TEXT, updated REAL);
@@ -68,7 +69,8 @@ CREATE TABLE IF NOT EXISTS session_grants(
   max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0, source_approval TEXT);
 """
 # columns added after 0.14.0 (CREATE TABLE IF NOT EXISTS never alters an existing table)
-MIGRATIONS = {"approvals": [("reason", "TEXT"), ("category", "TEXT"), ("target", "TEXT"), ("expected", "TEXT"), ("risk", "TEXT")]}
+MIGRATIONS = {"memories": [("pinned", "INTEGER NOT NULL DEFAULT 0"), ("archived", "INTEGER NOT NULL DEFAULT 0"), ("last_used", "REAL"), ("use_count", "INTEGER NOT NULL DEFAULT 0")],
+              "approvals": [("reason", "TEXT"), ("category", "TEXT"), ("target", "TEXT"), ("expected", "TEXT"), ("risk", "TEXT")]}
 
 
 class Database:

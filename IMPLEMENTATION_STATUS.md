@@ -204,3 +204,8 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - ✅ jarvis_core/calendar_.py + `events` table; API /api/calendar/{events,free,briefing,export,import}; UI Reminders > Calendar.
 - ✅ Tested (tests/test_calendar.py, 10): recurrence expansion, free slots, conflicts, reminder link/removal, ICS roundtrip + dedupe + hostile text, approval gating with CONFLICT on the card, policy refusal of bad input, API CRUD/errors.
 - ❓ Not implemented: Google/Outlook calendar sync (needs extra OAuth scope), TZID in imported ICS, exceptions/EXDATE, attendees/invitations, all-day UI.
+
+## Slice 23 - Memory & personalization (BUILT)
+- ✅ pin/archive/usage tracking, review suggestions, forget-with-preview, profile (validated, secret-refusing), prompt injection of profile, tools + API + UI (Memory > Personalization).
+- ✅ Tested (tests/test_memory_plus.py, 9) including that the profile and used memory really reach the (scripted) model prompt and that review changes nothing.
+- ❓ No automatic learning of preferences, no semantic merge of memories, summarization/consolidation by an LLM not implemented.

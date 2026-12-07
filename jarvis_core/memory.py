@@ -72,7 +72,7 @@ class MemoryStore:
     def get(self, mid: int):
         return self.db.one("SELECT * FROM memories WHERE id=?", (mid,))
 
-    def search(self, q: str = "", category=None, project=None, limit=20, _raw=False) -> list[dict]:
+    def search(self, q: str = "", category=None, project=None, limit=20, _raw=False, archived=False) -> list[dict]:
         toks = re.findall(r"\w+", q or "", flags=re.U)[:24]
         params: list = []
         if toks:
@@ -83,6 +83,8 @@ class MemoryStore:
             order = " ORDER BY score"
         else:
             sql, order = "SELECT m.*, 0.0 AS score FROM memories m WHERE 1=1", " ORDER BY m.updated DESC"
+        if not archived:
+            sql += " AND m.archived=0"
         if category:
             sql += " AND m.category=?"; params.append(category)
         if project:
@@ -124,6 +126,60 @@ class MemoryStore:
 
     def versions(self, mid: int):
         return self.db.query("SELECT version,content,changed FROM memory_versions WHERE memory_id=? ORDER BY version DESC", (mid,))
+
+    # ---- Slice 23: curation (nothing here deletes or merges by itself)
+    def pin(self, mid: int, on=True, actor="user") -> bool:
+        if not self.get(mid):
+            return False
+        self.db.execute("UPDATE memories SET pinned=? WHERE id=?", (1 if on else 0, mid))
+        if self.audit:
+            self.audit.log(actor, "memory.pin", {"id": mid, "on": bool(on)})
+        return True
+
+    def archive(self, mid: int, on=True, actor="user") -> bool:
+        """Archived memories stay stored and restorable but are never retrieved into chat."""
+        if not self.get(mid):
+            return False
+        self.db.execute("UPDATE memories SET archived=?, pinned=CASE WHEN ? THEN 0 ELSE pinned END WHERE id=?", (1 if on else 0, 1 if on else 0, mid))
+        if self.audit:
+            self.audit.log(actor, "memory.archive", {"id": mid, "on": bool(on)})
+        return True
+
+    def touch(self, ids):
+        now = time.time()
+        for i in ids:
+            self.db.execute("UPDATE memories SET use_count=use_count+1,last_used=? WHERE id=?", (now, i))
+
+    def review(self, stale_days=90, similar=0.6, limit=50) -> dict:
+        """Suggestions only: groups of near-duplicates and memories never used / not touched for stale_days (pinned are exempt)."""
+        rows = self.db.query("SELECT id,category,content,pinned,updated,last_used,use_count FROM memories WHERE archived=0 ORDER BY id LIMIT 3000")
+        toks = {r["id"]: _tokens(r["content"]) for r in rows}
+        seen, groups = set(), []
+        for i, a in enumerate(rows):
+            if a["id"] in seen:
+                continue
+            grp = [a["id"]]
+            for b in rows[i + 1:]:
+                if b["id"] not in seen and a["category"] == b["category"] and _jaccard(toks[a["id"]], toks[b["id"]]) >= similar:
+                    grp.append(b["id"])
+            if len(grp) > 1:
+                seen.update(grp)
+                groups.append([{"id": r["id"], "content": r["content"][:200]} for r in rows if r["id"] in grp])
+        cutoff = time.time() - stale_days * 86400
+        stale = [{"id": r["id"], "content": r["content"][:200], "category": r["category"]} for r in rows
+                 if not r["pinned"] and max(r["updated"], r["last_used"] or 0) < cutoff]
+        return {"duplicate_groups": groups[:limit], "stale": stale[:limit], "stale_days": stale_days}
+
+    def forget(self, query: str, confirm=False, actor="user") -> dict:
+        """Delete every memory matching a topic. Without confirm=True it only previews what would go (archived ones included)."""
+        if not (query or "").strip():
+            raise MemoryRefused("say what to forget")
+        hits = self.search(query, limit=200, archived=True)
+        out = [{"id": h["id"], "content": h["content"][:200]} for h in hits]
+        if confirm:
+            for h in hits:
+                self.delete(h["id"], actor)
+        return {"matches": out, "deleted": len(out) if confirm else 0}
 
     def stats(self) -> dict:
         rows = self.db.query("SELECT category, COUNT(*) n FROM memories GROUP BY category")

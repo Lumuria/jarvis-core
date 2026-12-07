@@ -111,6 +111,13 @@ class ToolExecutor:
         self.register(Tool("memory_search", "Search persistent memory.", 1, {"query": S()}, self._mem_search))
         self.register(Tool("memory_add", "Store a fact in persistent memory.", 1,
                            {"content": S(), "category": S(False), "project": S(False)}, self._mem_add))
+        self.register(Tool("memory_review", "Suggest memory clean-up: near-duplicate groups and stale entries (read only, changes nothing).", 1, {}, lambda a: self.memory.review()))
+        self.register(Tool("memory_archive", "Archive a memory so it is no longer used in answers (reversible).", 2, {"id": {"type": "integer", "required": True}},
+                           lambda a: {"archived": self.memory.archive(int(a["id"]), True, "tool")},
+                           risk=lambda a: Risk(2, "memory.write", "memory", f"archives memory {a.get('id')} (kept, restorable, no longer used in answers)")))
+        self.register(Tool("memory_forget", "Permanently delete all memories matching a topic (approval card lists them).", 3, {"query": S()},
+                           lambda a: {k: v for k, v in self.memory.forget(a["query"], True, "tool").items() if k == "deleted"},
+                           risk=self._risk_forget))
         self.register(Tool("docs_search", "Search the user's uploaded documents (returns passages).", 1, {"query": S()}, self._docs_search))
         self.register(Tool("audit_recent", "Recent audit-log entries (read only; secrets are already redacted).", 1, {"limit": {"type": "integer", "required": False}}, self._audit_recent))
         self.register(Tool("monitor_status", "Current IT monitoring state: checks up/down, active alerts, latest host metrics.", 1, {}, self._monitor_status))
@@ -339,6 +346,15 @@ class ToolExecutor:
         dest = tdir / f"{int(time.time())}_{p.name}"
         shutil.move(str(p), dest)
         return f"moved to trash as {dest.name}"
+
+    def _risk_forget(self, a):
+        try:
+            hits = self.memory.forget(a.get("query", ""), False)["matches"]
+        except ValueError as e:
+            return Risk(0, deny=str(e))
+        if not hits:
+            return Risk(0, deny="no memory matches that topic")
+        return Risk(3, "memory.delete", "memory", f"PERMANENTLY deletes {len(hits)} memories: " + " | ".join(h["content"][:60] for h in hits[:5]))
 
     def _mem_search(self, a):
         return [{"id": m["id"], "category": m["category"], "content": m["content"]} for m in self.memory.search(a["query"], limit=10)]

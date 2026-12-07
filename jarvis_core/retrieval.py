@@ -232,13 +232,14 @@ class DocumentStore:
 def hybrid_memories(memory, q: str, k: int = 5) -> list[dict]:
     """Memory search = FTS5 keyword ranking fused with hashed-vector similarity (Arabic-normalised)."""
     lex = memory.search(q, limit=50) if _fts_query(q) else []
-    rows = memory.db.query("SELECT * FROM memories ORDER BY updated DESC LIMIT 3000")
+    rows = memory.db.query("SELECT * FROM memories WHERE archived=0 ORDER BY updated DESC LIMIT 3000")
     qv = vectorize(q)
     sims = sorted(((cosine(qv, vectorize(r["content"])), r) for r in rows), key=lambda x: -x[0]) if qv else []
     vec = [r for s, r in sims[:50] if s > 0.1]
     byid = {r["id"]: r for r in lex} | {r["id"]: r for r in vec}
     fused = rrf([[r["id"] for r in lex], [r["id"] for r in vec]])
-    return [byid[i] for i in sorted(fused, key=fused.get, reverse=True)[:k]]
+    ranked = [byid[i] for i in sorted(fused, key=fused.get, reverse=True)[:k]]
+    return sorted(ranked, key=lambda r: not r.get('pinned'))        # pinned memories first (stable)
 
 
 def b64(data: str) -> bytes:

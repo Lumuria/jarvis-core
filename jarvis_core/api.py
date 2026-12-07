@@ -26,6 +26,7 @@ from .winops import WinOps
 from .mail import Mail, MailError
 from .browser import Browser
 from .vision import Vision
+from .profile import Profile, ProfileError
 from .calendar_ import Calendar, CalendarError
 from .integrations import MAX_BODY, IntegrationError, Integrations
 from .monitor import Monitor, MonitorError
@@ -102,6 +103,18 @@ class EventIn(BaseModel):
     notes: str | None = None
     recurrence: str | None = None
     reminder_min: int | None = None
+
+
+class ProfileIn(BaseModel):
+    display_name: str | None = None
+    language: str | None = None
+    tone: str | None = None
+    length: str | None = None
+    notes: str | None = None
+
+class ForgetIn(BaseModel):
+    query: str
+    confirm: bool = False
 
 
 class IcsIn(BaseModel):
@@ -228,6 +241,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.db = Database(s.db_path)
     app.audit = Audit(app.db)
     app.memory = MemoryStore(app.db, app.audit)
+    app.profile = Profile(app.db, app.audit)
     app.router_ = Router(providers if providers is not None else build_providers(s), app.db, s, app.audit)
     app.executor = ToolExecutor(s, app.db, app.audit, app.memory)
     app.scheduler = Scheduler(app.db, app.audit, WindowsToast())
@@ -248,6 +262,7 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.agents = AgentRunner(app.db, app.memory, app.router_, app.executor, app.audit)
     app.orchestrator = Orchestrator(app.db, app.agents, app.router_, app.executor, app.audit)
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
+    app.brain.profile = app.profile
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
     app.scheduler.hook = app.integrations.on_notification
     app.executor.hook = app.integrations.on_notification
@@ -682,9 +697,48 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
         app.audit.log("user", "memory.export", {"count": len(items)})
         return {"exported_at": time.time(), "count": len(items), "items": items}
 
+    @app.get("/api/profile", dependencies=A)
+    def profile_get():
+        return app.profile.get()
+
+    @app.put("/api/profile", dependencies=A)
+    def profile_set(b: ProfileIn):
+        try:
+            return app.profile.set(b.model_dump(exclude_none=True))
+        except ProfileError as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete("/api/profile", dependencies=A)
+    def profile_reset():
+        app.profile.reset()
+        return app.profile.get()
+
+    @app.get("/api/memory/review", dependencies=A)
+    def mem_review(stale_days: int = 90):
+        return app.memory.review(max(1, min(stale_days, 3650)))
+
+    @app.post("/api/memory/{mid}/pin", dependencies=A)
+    def mem_pin(mid: int, on: bool = True):
+        if not app.memory.pin(mid, on):
+            raise HTTPException(404, "no such memory")
+        return {"ok": True}
+
+    @app.post("/api/memory/{mid}/archive", dependencies=A)
+    def mem_archive(mid: int, on: bool = True):
+        if not app.memory.archive(mid, on):
+            raise HTTPException(404, "no such memory")
+        return {"ok": True}
+
+    @app.post("/api/memory/forget", dependencies=A)
+    def mem_forget(b: ForgetIn):
+        try:
+            return app.memory.forget(b.query, b.confirm)
+        except MemoryRefused as e:
+            raise HTTPException(422, str(e))
+
     @app.get("/api/memory", dependencies=A)
-    def mem_list(q: str = "", category: str | None = None, project: str | None = None, limit: int = 50):
-        return {"items": app.memory.search(q, category, project, limit), "categories": CATEGORIES}
+    def mem_list(q: str = "", category: str | None = None, project: str | None = None, limit: int = 50, archived: bool = False):
+        return {"items": app.memory.search(q, category, project, limit, archived=archived), "categories": CATEGORIES}
 
     @app.post("/api/memory", dependencies=A)
     def mem_add(b: MemIn):

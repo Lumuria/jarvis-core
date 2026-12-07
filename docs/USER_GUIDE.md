@@ -170,6 +170,12 @@ Overview · **Monitoring** · **Backups** · Activity log (Audit + تحقق من
 - أدوات JARVIS والوكلاء: `calendar_agenda`/`calendar_briefing`/`calendar_free` بلا موافقة؛ `calendar_add`/`update`/`cancel`/`import_ics` تحتاج موافقتك وتعرض أي تعارض مع أحداث موجودة.
 - غير منفَّذ: مزامنة Google/Outlook. للتعديل: الكود في `jarvis_core/calendar_.py`، والاختبار `python -m pytest tests/test_calendar.py`.
 
+### 7.9 الذاكرة المتقدمة والتخصيص (Memory ← Personalization)
+- **تفضيلاتك:** الاسم ولغة الرد والنبرة وطول الإجابة وملاحظة قصيرة. تُضاف لكل طلب إلى مزوّد الـ AI كأسلوب فقط ولا تتجاوز قواعد الأمان/الموافقة. لا تضع فيها كلمات سر (تُرفض). جارفس لا يخمّن شيئاً عنك.
+- **تنظيف الذاكرة:** يقترح ذكريات متشابهة وأخرى لم تُستخدم منذ 90 يوماً. لا يتغير شيء تلقائياً: «أرشفة» تُبقي الذكرى محفوظة لكن لا تُستخدم في الإجابات، و«تثبيت» يجعلها تظهر أولاً ويعفيها من القدم.
+- **انسَ موضوعاً:** اكتب الموضوع ← معاينة القائمة ← «احذفها» (حذف نهائي). أداة `memory_forget` للوكلاء مستوى 3 وتعرض ما سيُحذف.
+- للتعديل: `jarvis_core/memory.py` و`jarvis_core/profile.py`؛ الاختبار `python -m pytest tests/test_memory_plus.py`.
+
 ## 8) التكاملات (Settings → Integrations)
 
 ### الفكرة الأمنية
