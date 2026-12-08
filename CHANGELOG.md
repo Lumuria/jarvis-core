@@ -4,6 +4,9 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.16.0 (2026-12-08) - tools from chat
+- **Chat intents for Slices 15-23 (offline rule-based assistant, EN + AR):** `agenda`, `free time`, `add event <title> on YYYY-MM-DD HH:MM`, `review memory`, `forget <topic>`, `find file <name>`, `email status`, `list/check emails`, `list windows`. Every command goes through the ToolExecutor, so approvals, the computer-control gate, risk cards and audit behave exactly as in the Tools tab (adding an event, forgetting memory, reading mail and listing windows reply "needs your approval" and do nothing until approved). ✅ tests/test_chat_ops.py (8). ❓ Fixed phrases only; with a real AI provider (Slice 7) the model can call any tool itself.
+
 ## 0.15.1 (2026-12-08) - provider retries
 - **Slice 7 (hardened, still not verified with a real account):** provider calls now retry transient failures (network error, HTTP 500/502/503/504) twice with backoff (0.5 s, 1.5 s); 400/401/403/429 are never retried and go straight to the router's health, cooldown and fallback logic, so a rate limit is not hammered. ✅ tests/test_providers_http.py (12) run over REAL TCP sockets against a local server that imitates the Groq (OpenAI-compatible) and Gemini wire formats: request shape and auth headers, token tracking, retry limits, malformed bodies, refused connection, fallback groq->gemini with health/usage rows, all-providers-down error. ❓ SIMULATED server: a real Groq/Gemini account is still unverified; it needs your own key in Settings > AI providers and the Save & test button. 1.0.0 stays blocked until then.
 

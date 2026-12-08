@@ -38,7 +38,7 @@ class LocalAssistant:
         low = raw.lower().translate(_DIGITS).translate(_HAMZA)
         low = re.sub(r"\s+", " ", low).strip(" .!؟?")
         T = (lambda en, a: a if ar else en)
-        order = [self._remember, self._remind, self._docs, self._recall, self._tasks, self._projects, self._system, self._files]
+        order = [self._remember, self._remind, self._docs, self._recall, self._tasks, self._projects, self._system, self._files, self._ops]
         if not actions_only:
             order = [self._help, self._greet, self._who, self._time, self._calc] + order
         for fn in order:
@@ -64,11 +64,11 @@ class LocalAssistant:
                 "I'm the local assistant (rule-based, not AI). I can:\n"
                 "- tell the time and date\n- calculate (\"calculate 15% of 200\")\n- remember things (\"remember that the client prefers email\") and recall them (\"what do you know about the client\")\n"
                 "- manage projects and tasks (\"add task call supplier to Sales\", \"list tasks\", \"done 3\")\n- check this PC (\"check the system\")\n- list your sandbox files (\"list files\")\n"
-                "- set timed reminders (\"remind me in 10 minutes to stretch\", \"remind me tomorrow at 9:00 to call Sam\")\nFor open conversation, connect an AI under Settings > AI Providers.",
+                "- set timed reminders (\"remind me in 10 minutes to stretch\", \"remind me tomorrow at 9:00 to call Sam\")\n- calendar and more: \"agenda\", \"free time\", \"add event Dentist on 2026-12-20 10:30\", \"review memory\", \"forget <topic>\", \"find file <name>\", \"email status\", \"list windows\" (anything that changes something waits for your approval)\nFor open conversation, connect an AI under Settings > AI Providers.",
                 "أنا المساعد المحلي (يعتمد على قواعد، مو ذكاء اصطناعي). بقدر:\n"
                 "- أقولك الوقت والتاريخ\n- أحسب («احسب 15% من 200»)\n- أحفظ معلومات («تذكر أن العميل بفضّل الإيميل») وأرجع أجيبها («شو بتعرف عن العميل»)\n"
                 "- أدير المشاريع والمهام («أضف مهمة اتصال بالمورد»، «المهام»، «خلصت 3»)\n- أفحص جهازك («افحص النظام»)\n- أعرض ملفات مجلد العمل («اعرض الملفات»)\n"
-                "- أضبط تذكيرات بوقت («ذكرني بعد 10 دقائق ب...»، «ذكرني بكرة الساعة 9 ب...»)\nللمحادثة المفتوحة وصّل ذكاء اصطناعي من الإعدادات.")
+                "- أضبط تذكيرات بوقت («ذكرني بعد 10 دقائق ب...»، «ذكرني بكرة الساعة 9 ب...»)\n- التقويم وغيره: «جدولي اليوم»، «وقت فاضي»، «انسى <موضوع>»، «حالة الايميل»، «اعرض النوافذ» (أي شي بيغيّر شي ينتظر موافقتك)\nللمحادثة المفتوحة وصّل ذكاء اصطناعي من الإعدادات.")
 
     def _greet(self, raw, low, T):
         if re.match(r"^(hi|hello|hey|yo|good (morning|afternoon|evening)|jarvis|hello jarvis|hi jarvis|hey jarvis)\b", low) or \
@@ -261,3 +261,45 @@ class LocalAssistant:
         if m:
             r = self.executor.execute("fs_read", {"path": m.group(1).strip()}, source="local")
             return (r["result"][:1200] if r["status"] == "completed" else T(f"I couldn't read it: {r.get('error')}", f"ما قدرت أقرأه: {r.get('error')}"))
+
+    # ------------------------------------------------------------------ Slices 15-23 by chat (always through the executor: approvals/gates still apply)
+    def _run(self, tool, args, T, fmt=None):
+        import json
+        r = self.executor.execute(tool, args, source="local")
+        st = r.get("status")
+        if st == "pending_approval":
+            return T(f"This needs your approval (level {r.get('level')}). Open the Approvals tab and approve or reject request {r['approval_id']}. Nothing has been done yet.",
+                     f"هذا الطلب يحتاج موافقتك (المستوى {r.get('level')}). افتح تبويب الموافقات ووافق أو ارفض الطلب {r['approval_id']}. لم يُنفَّذ شيء بعد.")
+        if st != "completed":
+            return T(f"I couldn't do that: {r.get('error')}", f"ما قدرت أنفّذ: {r.get('error')}")
+        data = json.loads(r["result"]) if isinstance(r.get("result"), str) else r.get("result")
+        return fmt(data) if fmt else json.dumps(data, ensure_ascii=False)[:1500]
+
+    def _ops(self, raw, low, T):
+        ex = self.executor.tools
+        if re.match(r"^(?:my )?(?:agenda|schedule|calendar)(?: today)?$|^what(?:'s| is) on my (?:calendar|schedule)(?: today)?$|^(?:جدولي|اجندتي|مواعيدي|تقويمي)(?: اليوم)?$|^شو (?:عندي|مواعيدي) اليوم$", low) and "calendar_briefing" in ex:
+            return self._run("calendar_briefing", {}, T, lambda d: d["summary"] if d["events"] or d["tasks_due"] or d["reminders"] else T("Nothing scheduled today.", "ما في شي مجدول اليوم."))
+        if re.match(r"^(?:find |show )?(?:my )?free (?:time|slots?)$|^(?:وقت|اوقات) فاضي$|^(?:وقت|اوقات) فارغ$|^وقتي الفاضي$", low) and "calendar_free" in ex:
+            return self._run("calendar_free", {}, T, lambda d: T("Free today: ", "فاضي اليوم: ") + ", ".join(f"{x['start'][11:]}-{x['end'][11:]}" for x in d["slots"]) if d["slots"] else T("No free 30-minute slot in working hours.", "ما في فترة فاضية 30 دقيقة بساعات العمل."))
+        m = re.match(r"^(?:add|create) (?:an? )?(?:event|meeting|appointment) (.+?) (?:on|at) (\d{4}-\d{2}-\d{2}[ t]\d{1,2}:\d{2})$", low)
+        if m and "calendar_add" in ex:
+            title = re.match(r"^(?:add|create) (?:an? )?(?:event|meeting|appointment) (.+?) (?:on|at) ", raw, re.I).group(1)
+            return self._run("calendar_add", {"title": title, "start": m.group(2).replace(" ", "T")}, T)
+        if re.match(r"^(?:review|clean up|tidy) (?:my )?memory$|^(?:راجع|نظف|نضف) (?:ال)?ذاكره$", low) and "memory_review" in ex:
+            return self._run("memory_review", {}, T, lambda d: T(f"{len(d['duplicate_groups'])} group(s) of similar memories and {len(d['stale'])} unused for {d['stale_days']} days. Nothing was changed; review them in Memory > Personalization.",
+                                                               f"{len(d['duplicate_groups'])} مجموعة ذكريات متشابهة و{len(d['stale'])} لم تُستخدم منذ {d['stale_days']} يوم. لم يتغير شيء؛ راجعها من الذاكرة ← التخصيص."))
+        m = re.match(r"^forget (?:everything )?(?:about )?(.+)$", low) or re.match(r"^(?:انسي|انسى|انس|امسح من الذاكره)\s+(?:كل شي عن |كل شيء عن |عن )?(.+)$", low)
+        if m and "memory_forget" in ex:
+            return self._run("memory_forget", {"query": m.group(1).strip()}, T)
+        m = re.match(r"^(?:find|search) files? (?:named |called )?(.+)$", raw, re.I) or re.match(r"^(?:دور|ابحث) (?:على |عن )?ملف (.+)$", raw)
+        if m and "fs_search" in ex:
+            q = m.group(1).strip()
+            return self._run("fs_search", {"name": q if any(c in q for c in "*?") else f"*{q}*"}, T,
+                             lambda d: ("\n".join(f"- {x.get('path') or x}" for x in (d.get("matches") or d.get("results") or [])[:20]) or T("No files found.", "ما لقيت ملفات.")) if isinstance(d, dict) else str(d)[:1500])
+        if re.match(r"^(?:email|gmail|mail) status$|^(?:حاله|حالة) (?:ال)?(?:ايميل|بريد)$", low) and "email_status" in ex:
+            return self._run("email_status", {}, T, lambda d: T("Email: connected." if d.get("connected") else "Email: not connected (Settings > Email).", "البريد: متصل." if d.get("connected") else "البريد: غير متصل (الإعدادات ← البريد)."))
+        if re.match(r"^(?:list|show|check) (?:my )?(?:emails?|inbox)$|^(?:اعرض|شوف) (?:ال)?(?:ايميلات|بريد|الوارد)$", low) and "email_list" in ex:
+            return self._run("email_list", {"limit": 5}, T)
+        if re.match(r"^(?:list|show) (?:open )?windows$|^(?:اعرض|شو) (?:ال)?نوافذ$", low) and "desktop_windows" in ex:
+            return self._run("desktop_windows", {}, T)
+        return None

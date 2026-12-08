@@ -220,3 +220,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - ✅ Adapters exist for Anthropic, OpenAI, Gemini, Groq, DeepSeek, OpenRouter, GitHub Models, xAI, Ollama; health states, cooldown, fallback, free-only billing guard, token/cost tracking, retries (new).
 - ✅ tests/test_providers_http.py: real sockets, simulated server (Groq/Gemini wire formats).
 - ❓ NOT verified with a real key. To verify: Settings > AI providers > paste your key (never in chat) > Save & test. Until a real request succeeds, JARVIS reports the provider as unverified.
+
+## Chat intents for tools (0.16.0)
+- ✅ 9 fixed EN/AR commands reach calendar, memory, files, email, windows through the executor (tests/test_chat_ops.py). ❓ Not natural language; a real AI provider is needed for free-form tool use. Desktop typing/clicking, PowerShell, browser and vision are intentionally NOT exposed by chat phrases (they need explicit parameters via Tools/Agents).
