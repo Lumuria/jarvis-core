@@ -209,3 +209,9 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - ✅ pin/archive/usage tracking, review suggestions, forget-with-preview, profile (validated, secret-refusing), prompt injection of profile, tools + API + UI (Memory > Personalization).
 - ✅ Tested (tests/test_memory_plus.py, 9) including that the profile and used memory really reach the (scripted) model prompt and that review changes nothing.
 - ❓ No automatic learning of preferences, no semantic merge of memories, summarization/consolidation by an LLM not implemented.
+
+## Slice 24 - Integration & security audit (BUILT) -> release 0.15.0
+- ✅ tests/test_security_audit.py (9): whole-app sweeps (auth on every route, tool levels, irreversible tools L3, agent whitelists, no secrets in audit/memory/profile, audit chain, CSP/no inline/innerHTML/eval, STOP semantics, static scan).
+- ✅ Slices 15-23 each verified on Linux and on real Windows CI (see per-slice sections).
+- ❓ Still unverified with real services: AI providers (Slice 7, needs your key in Settings), real Gmail, real Meta WhatsApp/n8n, NAS, real websites for the browser, OCR language packs, the .exe on your own PC.
+- ❓ This is an in-repo audit, not an independent penetration test.
