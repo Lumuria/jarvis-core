@@ -4,6 +4,10 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.0 (2026-12-08) - Outlook + calendar import fidelity
+- **Outlook / Microsoft 365 mail (Microsoft Graph):** `OutlookProvider` next to Gmail, same tools, same approvals (read/draft L2; send/forward/trash L3, never session-approved), same sanitizing and limits. OAuth2 + PKCE loopback (public client, secret optional, scopes offline_access + Mail.ReadWrite + Mail.Send), refresh-token rotation handled, 401 -> refresh -> retry. Send is verified by looking for the message in Sent Items (Graph's send returns no body); trash moves to Deleted Items and is verified. Choose the provider in Settings > Email (`PUT /api/email/provider`); credentials are stored separately per provider. ✅ tests/test_outlook.py (9) against a SIMULATED Graph server over real sockets; Gmail tests unchanged (20). ❓ NOT verified with a real Microsoft account (needs your Entra app registration); attachments are still listed by name only.
+- **Calendar import:** `.ics` `TZID=` zones (unknown zone falls back to local) and `EXDATE` are honored; recurring events can skip a single occurrence (`Calendar.skip_occurrence`); export writes EXDATE. ✅ tests/test_calendar.py (12).
+
 ## 0.16.0 (2026-12-08) - tools from chat
 - **Chat intents for Slices 15-23 (offline rule-based assistant, EN + AR):** `agenda`, `free time`, `add event <title> on YYYY-MM-DD HH:MM`, `review memory`, `forget <topic>`, `find file <name>`, `email status`, `list/check emails`, `list windows`. Every command goes through the ToolExecutor, so approvals, the computer-control gate, risk cards and audit behave exactly as in the Tools tab (adding an event, forgetting memory, reading mail and listing windows reply "needs your approval" and do nothing until approved). ✅ tests/test_chat_ops.py (8). ❓ Fixed phrases only; with a real AI provider (Slice 7) the model can call any tool itself.
 

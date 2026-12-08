@@ -223,3 +223,7 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Chat intents for tools (0.16.0)
 - ✅ 9 fixed EN/AR commands reach calendar, memory, files, email, windows through the executor (tests/test_chat_ops.py). ❓ Not natural language; a real AI provider is needed for free-form tool use. Desktop typing/clicking, PowerShell, browser and vision are intentionally NOT exposed by chat phrases (they need explicit parameters via Tools/Agents).
+
+## Outlook mail + ICS fidelity (0.17.0)
+- ✅ OutlookProvider (Graph) with the same safety model as Gmail, tests/test_outlook.py (9, simulated Graph server, real sockets); ICS TZID/EXDATE + skip-one-occurrence (tests/test_calendar.py).
+- ❓ Outlook not verified with a real Microsoft account. Not implemented: attachments, calendar sync with Google/Outlook, attendees.

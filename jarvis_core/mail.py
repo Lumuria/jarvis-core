@@ -34,6 +34,11 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 SEC_ID, SEC_SECRET, SEC_REFRESH = "gmail_client_id", "gmail_client_secret", "gmail_refresh_token"
+MS_SCOPES = ["offline_access", "Mail.ReadWrite", "Mail.Send"]
+MS_AUTH_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+MS_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+MS_API = "https://graph.microsoft.com/v1.0/me"
+MS_SEC_ID, MS_SEC_SECRET, MS_SEC_REFRESH = "outlook_client_id", "outlook_client_secret", "outlook_refresh_token"
 MAX_RECIPIENTS = 10
 MAX_BODY = 20000
 MAX_READ = 6000
@@ -260,14 +265,181 @@ class GmailProvider:
         return {"message_id": d.get("id"), "labels": d.get("labelIds", [])}
 
 
+class OutlookProvider(GmailProvider):
+    """Outlook / Microsoft 365 mail through Microsoft Graph. Same OAuth2 + PKCE loopback flow as Gmail (public client: the secret is optional).
+    Scopes: Mail.ReadWrite + Mail.Send (+ offline_access). Deleting moves to Deleted Items (recoverable). NOT verified with a real Microsoft account."""
+    name = "outlook"
+
+    def __init__(self, store, auth_url=MS_AUTH_URL, token_url=MS_TOKEN_URL, api=MS_API, timeout=20):
+        super().__init__(store, auth_url, token_url, api, timeout)
+
+    def configured(self) -> bool:
+        return bool(self._sec(MS_SEC_ID))
+
+    def connected(self) -> bool:
+        return bool(self._sec(MS_SEC_REFRESH))
+
+    def start(self, redirect_uri: str) -> str:
+        if not self.configured():
+            raise MailError("enter the Microsoft app (client) id first (Settings > Email)")
+        state, verifier = pysecrets.token_urlsafe(24), pysecrets.token_urlsafe(48)
+        chal = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        with self._lock:
+            self._pending = {k: v for k, v in self._pending.items() if v["exp"] > time.time()}
+            self._pending[state] = {"verifier": verifier, "redirect": redirect_uri, "exp": time.time() + 600}
+        q = {"client_id": self._sec(MS_SEC_ID), "redirect_uri": redirect_uri, "response_type": "code", "scope": " ".join(MS_SCOPES), "response_mode": "query",
+             "state": state, "code_challenge": chal, "code_challenge_method": "S256", "prompt": "select_account"}
+        return self.auth_url + "?" + urllib.parse.urlencode(q)
+
+    def finish(self, state: str, code: str):
+        with self._lock:
+            p = self._pending.pop(state, None)
+        if not p or p["exp"] < time.time():
+            raise MailError("unknown or expired sign-in attempt; start again")
+        d = self._token({"grant_type": "authorization_code", "code": code, "redirect_uri": p["redirect"], "code_verifier": p["verifier"], "scope": " ".join(MS_SCOPES)})
+        if not d.get("refresh_token"):
+            raise MailError("Microsoft did not return a refresh token (the offline_access permission was not granted); connect again")
+        granted = {x.lower() for x in (d.get("scope") or "").split()}
+        if granted and not {"mail.readwrite", "mail.send"} <= granted:
+            raise MailError("not all requested permissions were granted; connect again and allow them")
+        self.store.set(MS_SEC_REFRESH, d["refresh_token"])
+        if d.get("access_token"):
+            self._access, self._exp = d["access_token"], time.time() + int(d.get("expires_in", 3000)) - 60
+
+    def disconnect(self):
+        rt = self._sec(MS_SEC_REFRESH)
+        self.store.delete(MS_SEC_REFRESH)
+        self._access, self._exp = None, 0.0
+        return bool(rt)
+
+    def _token(self, extra):
+        form = {"client_id": self._sec(MS_SEC_ID), **extra}
+        if self._sec(MS_SEC_SECRET):
+            form["client_secret"] = self._sec(MS_SEC_SECRET)
+        return self._post_form(self.token_url, form)
+
+    def _bearer(self, force=False):
+        if not force and self._access and time.time() < self._exp:
+            return self._access
+        rt = self._sec(MS_SEC_REFRESH)
+        if not rt:
+            raise MailError("Outlook is not connected (Settings > Email > Connect)")
+        d = self._token({"grant_type": "refresh_token", "refresh_token": rt, "scope": " ".join(MS_SCOPES)})
+        if not d.get("access_token"):
+            raise MailError("Microsoft did not return an access token; reconnect Outlook")
+        if d.get("refresh_token"):                                    # Microsoft rotates refresh tokens
+            self.store.set(MS_SEC_REFRESH, d["refresh_token"])
+        self._access, self._exp = d["access_token"], time.time() + int(d.get("expires_in", 3000)) - 60
+        return self._access
+
+    def _call(self, method, path, body=None, params=None, _retry=True, raw=None, text_body=False):
+        url = self.api + path + (("?" + urllib.parse.urlencode(params)) if params else "")
+        hdr = {"Authorization": "Bearer " + self._bearer()}
+        if raw is not None:
+            data, hdr["Content-Type"] = raw.encode(), "text/plain"
+        else:
+            data = json.dumps(body).encode() if body is not None else None
+            hdr["Content-Type"] = "application/json"
+        if text_body:
+            hdr["Prefer"] = 'outlook.body-content-type="text"'
+        req = urllib.request.Request(url, data, hdr, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                txt = r.read().decode()
+                return json.loads(txt) if txt else {}
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and _retry:
+                self._access = None; self._bearer(force=True)
+                return self._call(method, path, body, params, _retry=False, raw=raw, text_body=text_body)
+            if e.code == 429:
+                raise MailError("Outlook is rate-limiting requests; try again in a minute") from None
+            if e.code in (403, 404):
+                raise MailError(f"Outlook refused or could not find that (HTTP {e.code})") from None
+            raise MailError(f"Outlook error (HTTP {e.code})") from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise MailError("could not reach Outlook (network or timeout)") from None
+        except ValueError:
+            raise MailError("Outlook returned unreadable data") from None
+
+    @staticmethod
+    def _addr(x):
+        e = (x or {}).get("emailAddress") or {}
+        return f"{e.get('name', '')} <{e.get('address', '')}>".strip()
+
+    def list(self, query="", limit=10):
+        params = {"$top": max(1, min(limit, 20)), "$select": "id,conversationId,from,subject,receivedDateTime,bodyPreview,isRead"}
+        if query:
+            params["$search"] = '"' + query.replace('"', "") + '"'
+        d = self._call("GET", "/messages", params=params)
+        return [{"id": m["id"], "thread": m.get("conversationId"), "from": self._addr(m.get("from")), "subject": m.get("subject", ""), "date": m.get("receivedDateTime", ""),
+                 "snippet": m.get("bodyPreview", ""), "unread": not m.get("isRead", True)} for m in (d.get("value") or [])[:limit]]
+
+    def read(self, mid):
+        q = urllib.parse.quote(mid, safe="")
+        m = self._call("GET", f"/messages/{q}", params={"$select": "id,from,toRecipients,subject,receivedDateTime,body,hasAttachments"}, text_body=True)
+        atts = []
+        if m.get("hasAttachments"):
+            a = self._call("GET", f"/messages/{q}/attachments", params={"$select": "name"})
+            atts = [x.get("name", "")[:80] for x in a.get("value", [])]
+        b = m.get("body") or {}
+        text = html_to_text(b.get("content", "")) if b.get("contentType", "").lower() == "html" else b.get("content", "")
+        return {"id": m["id"], "from": self._addr(m.get("from")), "to": ", ".join(self._addr(x) for x in m.get("toRecipients", [])), "subject": m.get("subject", ""),
+                "date": m.get("receivedDateTime", ""), "body": text, "attachments": atts}
+
+    @staticmethod
+    def _mime(raw_urlsafe):
+        return base64.b64encode(base64.urlsafe_b64decode(raw_urlsafe + "=" * (-len(raw_urlsafe) % 4))).decode()
+
+    def draft(self, raw):
+        d = self._call("POST", "/messages", raw=self._mime(raw))
+        return {"draft_id": d.get("id")}
+
+    def send(self, raw):
+        """Create the message from MIME, send it, then CHECK Sent Items: Graph's send call returns 202 with no body."""
+        d = self._call("POST", "/messages", raw=self._mime(raw))
+        mid = d.get("id")
+        if not mid:
+            return {"message_id": None, "labels": []}
+        self._call("POST", f"/messages/{urllib.parse.quote(mid, safe='')}/send", body={})
+        try:
+            self._call("GET", f"/mailFolders/sentitems/messages/{urllib.parse.quote(mid, safe='')}", params={"$select": "id"})
+            return {"message_id": mid, "labels": ["SENT"]}
+        except MailError:
+            return {"message_id": mid, "labels": []}
+
+    def trash(self, mid):
+        r = self._call("POST", f"/messages/{urllib.parse.quote(mid, safe='')}/move", body={"destinationId": "deleteditems"})
+        folder = self._call("GET", "/mailFolders/deleteditems", params={"$select": "id"}).get("id")
+        return {"message_id": r.get("id"), "labels": ["TRASH"] if r.get("parentFolderId") and r.get("parentFolderId") == folder else []}
+
+
 # ------------------------------------------------------------------ manager + tools
 class Mail:
     def __init__(self, settings, executor, audit, provider=None):
         self.settings, self.ex, self.audit = settings, executor, audit
-        self.p = provider or GmailProvider(settings.secret_store)
+        self.providers = {"gmail": provider or GmailProvider(settings.secret_store), "outlook": OutlookProvider(settings.secret_store)}
+        self.pfile = settings.data_dir / "mail_provider.json"
         self.file = settings.data_dir / "mail.json"
         self.last_read = 0.0
         self._register()
+
+    @property
+    def p(self):
+        try:
+            name = json.loads(self.pfile.read_text(encoding="utf-8")).get("provider")
+        except (OSError, ValueError):
+            name = None
+        return self.providers.get(name) or self.providers["gmail"]
+
+    @p.setter
+    def p(self, provider):                      # tests/advanced use: replace the Gmail provider object
+        self.providers["gmail"] = provider
+
+    def select(self, name: str):
+        if name not in self.providers:
+            raise MailError("provider must be gmail or outlook")
+        self.pfile.write_text(json.dumps({"provider": name}), encoding="utf-8")
+        self.audit.log("user", "mail.provider", {"provider": name})
 
     # sends-per-day counter
     def _quota(self) -> dict:
@@ -284,14 +456,22 @@ class Mail:
 
     def status(self) -> dict:
         q = self._quota()
-        return {"provider": "gmail", "client_configured": self.p.configured(), "connected": self.p.connected(), "sent_today": q["sent"], "daily_limit": DAILY_SENDS,
-                "scopes": [s.rsplit("/", 1)[-1] for s in SCOPES], "note": "Not verified against a real Gmail account until you connect one."}
+        return {"provider": self.p.name, "providers": sorted(self.providers), "client_configured": self.p.configured(), "connected": self.p.connected(), "sent_today": q["sent"], "daily_limit": DAILY_SENDS,
+                "scopes": [s.rsplit("/", 1)[-1] for s in (SCOPES if self.p.name == "gmail" else MS_SCOPES)], "note": f"Not verified against a real {self.p.name.title()} account until you connect one."}
 
     def set_client(self, client_id: str, client_secret: str):
-        for v in (client_id, client_secret):
+        outlook = self.p.name == "outlook"
+        for v in ((client_id,) if outlook and not client_secret else (client_id, client_secret)):
             if not v or len(v) > 300 or re.search(r"\s", v):
                 raise MailError("client id/secret must be non-empty, no spaces")
-        self.settings.secret_store.set(SEC_ID, client_id); self.settings.secret_store.set(SEC_SECRET, client_secret)
+        if len(client_secret or "") > 300 or re.search(r"\s", client_secret or ""):
+            raise MailError("client secret must have no spaces")
+        if outlook:
+            self.settings.secret_store.set(MS_SEC_ID, client_id)
+            if client_secret:
+                self.settings.secret_store.set(MS_SEC_SECRET, client_secret)
+        else:
+            self.settings.secret_store.set(SEC_ID, client_id); self.settings.secret_store.set(SEC_SECRET, client_secret)
         self.audit.log("user", "mail.client_set", {})                       # never the values
 
     def _register(self):

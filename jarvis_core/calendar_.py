@@ -55,9 +55,10 @@ def occurrences(ev: dict, start: float, end: float, limit=MAX_OCC) -> list[dict]
     out, s = [], ev["start_ts"]
     rec = ev.get("recurrence") or "none"
     guard = 0
+    skip = {int(x) for x in (ev.get("exdates") or "").split(",") if x.strip().lstrip("-").isdigit()}
     while s < end and len(out) < limit and guard < 5000:
         guard += 1
-        if s + dur > start:
+        if s + dur > start and int(s) not in skip:
             out.append({**ev, "occ_start": s, "occ_end": s + dur})
         if rec == "none":
             break
@@ -97,6 +98,8 @@ def to_ics(events: list[dict]) -> str:
         rr = {"daily": "FREQ=DAILY", "weekly": "FREQ=WEEKLY", "monthly": "FREQ=MONTHLY"}.get(e.get("recurrence"))
         if rr:
             lines.append("RRULE:" + rr)
+        for x in [t for t in (e.get("exdates") or "").split(",") if t.strip().lstrip("-").isdigit()]:
+            lines.append("EXDATE:" + utc(int(x)))
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
@@ -116,6 +119,8 @@ def parse_ics(text: str) -> list[dict]:
         elif cur is not None and ":" in ln:
             k, v = ln.split(":", 1)
             name, _, params = k.partition(";")
+            if name.upper() == "EXDATE":
+                cur.setdefault("_EXDATE", []).append((v, params))
             cur[name.upper()] = (v, params)
         if len(evs) > 1000:
             raise CalendarError("too many events in the file (max 1000)")
@@ -123,6 +128,21 @@ def parse_ics(text: str) -> list[dict]:
     for c in evs:
         def val(n): return c.get(n, ("", ""))[0]
         def unesc(t): return t.replace("\\n", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+        def conv(v, params):
+            v = v.strip()
+            tzid = next((p.split("=", 1)[1] for p in params.split(";") if p.upper().startswith("TZID=")), None)
+            if "T" in v:
+                d = datetime.strptime(v.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
+                if v.endswith("Z"):
+                    zone = get_tz("UTC")
+                else:
+                    try:
+                        zone = get_tz(tzid) if tzid else get_tz(None)       # unknown TZID -> local zone (documented)
+                    except Exception:
+                        zone = get_tz(None)
+                return d.replace(tzinfo=zone).timestamp()
+            return datetime.strptime(v[:8], "%Y%m%d").replace(tzinfo=get_tz(None)).timestamp()
+
         def ts(n):
             v, params = c.get(n, ("", ""))
             if not v:
@@ -130,8 +150,7 @@ def parse_ics(text: str) -> list[dict]:
             v = v.strip()
             try:
                 if "T" in v:
-                    d = datetime.strptime(v.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
-                    return d.replace(tzinfo=get_tz("UTC") if v.endswith("Z") else get_tz(None)).timestamp()
+                    return conv(v, params)
                 d = datetime.strptime(v[:8], "%Y%m%d")                   # all-day
                 return d.replace(tzinfo=get_tz(None)).timestamp()
             except ValueError:
@@ -143,7 +162,14 @@ def parse_ics(text: str) -> list[dict]:
             e = s + 3600
         rr = val("RRULE").upper()
         rec = "daily" if "FREQ=DAILY" in rr else "weekly" if "FREQ=WEEKLY" in rr else "monthly" if "FREQ=MONTHLY" in rr else "none"
-        out.append({"title": clean(unesc(val("SUMMARY")) or "(no title)", 200), "start_ts": s, "end_ts": e, "location": clean(unesc(val("LOCATION")), 200),
+        ex = []
+        for v, params in c.get("_EXDATE", []):
+            for part in v.split(","):
+                try:
+                    ex.append(str(int(conv(part, params))))
+                except ValueError:
+                    pass
+        out.append({"exdates": ",".join(ex[:200]), "title": clean(unesc(val("SUMMARY")) or "(no title)", 200), "start_ts": s, "end_ts": e, "location": clean(unesc(val("LOCATION")), 200),
                     "notes": clean(unesc(val("DESCRIPTION")), 1000), "recurrence": rec, "uid": clean(val("UID"), 120)})
     return out
 
@@ -223,6 +249,21 @@ class Calendar:
         self.audit.log(actor, "calendar.update", {"id": eid})
         return self.get(eid)
 
+    def skip_occurrence(self, eid, when, actor="user") -> dict | None:
+        """Cancel ONE occurrence of a recurring event (EXDATE); the series stays."""
+        ev = self._ev(eid)
+        if not ev:
+            return None
+        if ev["recurrence"] == "none":
+            raise CalendarError("this event does not repeat; cancel it instead")
+        t = int(parse_dt(when, ev["tz"]))
+        if not occurrences(ev, t - 1, t + 1):
+            raise CalendarError("the event has no occurrence at that time")
+        ex = [x for x in (ev["exdates"] or "").split(",") if x] + [str(t)]
+        self.db.execute("UPDATE events SET exdates=?,updated=? WHERE id=?", (",".join(dict.fromkeys(ex)), self.clock(), eid))
+        self.audit.log(actor, "calendar.skip", {"id": eid, "at": t})
+        return self.get(eid)
+
     def cancel(self, eid, actor="user") -> dict | None:
         ev = self._ev(eid)
         if not ev:
@@ -297,7 +338,9 @@ class Calendar:
         for e in evs:
             if e["uid"] and e["uid"] in have:
                 skipped += 1; continue
-            self.add(e["title"], e["start_ts"], e["end_ts"], None, e["location"], e["notes"], e["recurrence"], 0, actor, e["uid"] or None)
+            ev = self.add(e["title"], e["start_ts"], e["end_ts"], None, e["location"], e["notes"], e["recurrence"], 0, actor, e["uid"] or None)
+            if e.get("exdates"):
+                self.db.execute("UPDATE events SET exdates=? WHERE id=?", (e["exdates"], ev["id"]))
             added += 1
         self.audit.log(actor, "calendar.import", {"added": added, "skipped": skipped})
         return {"added": added, "skipped_duplicates": skipped}

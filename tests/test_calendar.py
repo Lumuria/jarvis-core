@@ -120,3 +120,28 @@ def test_api_crud_and_errors(make_app):
     assert c.delete(f"/api/calendar/events/{eid}").status_code == 200
     assert c.delete(f"/api/calendar/events/{eid}").status_code == 404
     assert any(a for a in app.audit.recent(50) if a["action"] == "calendar.add") if hasattr(app.audit, "recent") else True
+
+
+def test_ics_tzid_and_exdate(make_app):
+    app, c = make_app()
+    ics = ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:tz1\r\nDTSTART;TZID=Asia/Damascus:20261208T100000\r\nDTEND;TZID=Asia/Damascus:20261208T110000\r\n"
+           "SUMMARY:Weekly sync\r\nRRULE:FREQ=WEEKLY\r\nEXDATE;TZID=Asia/Damascus:20261215T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    ev = parse_ics(ics)[0]
+    assert ev["start_ts"] == ts("2026-12-08T07:00") and ev["exdates"] == str(int(ts("2026-12-15T07:00")))       # Damascus is UTC+3
+    assert app.calendar.import_ics(ics)["added"] == 1
+    days = [datetime.fromtimestamp(o["start_ts"], timezone.utc).day for o in app.calendar.between(ts("2026-12-01T00:00"), ts("2026-12-30T00:00"))]
+    assert days == [8, 22, 29]                                      # the 15th is skipped
+    assert "EXDATE:20261215T070000Z" in app.calendar.export_ics()
+
+
+def test_skip_one_occurrence_keeps_series(make_app):
+    app, c = make_app()
+    e = app.calendar.add("Gym", "2026-12-01T18:00", "2026-12-01T19:00", "UTC", recurrence="weekly")
+    app.calendar.skip_occurrence(e["id"], "2026-12-08T18:00")
+    days = [datetime.fromtimestamp(o["start_ts"], timezone.utc).day for o in app.calendar.between(ts("2026-12-01T00:00"), ts("2026-12-23T00:00"))]
+    assert days == [1, 15, 22]
+    with pytest.raises(CalendarError):
+        app.calendar.skip_occurrence(e["id"], "2026-12-09T18:00")      # no occurrence then
+    once = app.calendar.add("One", "2026-12-02T10:00", None, "UTC")
+    with pytest.raises(CalendarError):
+        app.calendar.skip_occurrence(once["id"], "2026-12-02T10:00")

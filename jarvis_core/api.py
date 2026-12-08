@@ -117,6 +117,10 @@ class ForgetIn(BaseModel):
     confirm: bool = False
 
 
+class MailProviderIn(BaseModel):
+    provider: str
+
+
 class IcsIn(BaseModel):
     text: str
 
@@ -195,7 +199,7 @@ class WaIn(BaseModel):
 
 class MailClientIn(BaseModel):
     client_id: str = Field(..., min_length=1, max_length=300)
-    client_secret: str = Field(..., min_length=1, max_length=300)
+    client_secret: str = Field("", max_length=300)
 
 
 class SecretIn(BaseModel):
@@ -535,6 +539,14 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     # ---- email (Gmail OAuth2)
     @app.get("/api/email", dependencies=A)
     def email_status():
+        return app.mail.status()
+
+    @app.put("/api/email/provider", dependencies=A)
+    def email_provider(b: MailProviderIn):
+        try:
+            app.mail.select(b.provider)
+        except MailError as e:
+            raise HTTPException(422, str(e))
         return app.mail.status()
 
     @app.put("/api/email/client", dependencies=A)

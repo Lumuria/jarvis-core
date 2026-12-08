@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS session_grants(
   max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0, source_approval TEXT);
 """
 # columns added after 0.14.0 (CREATE TABLE IF NOT EXISTS never alters an existing table)
-MIGRATIONS = {"memories": [("pinned", "INTEGER NOT NULL DEFAULT 0"), ("archived", "INTEGER NOT NULL DEFAULT 0"), ("last_used", "REAL"), ("use_count", "INTEGER NOT NULL DEFAULT 0")],
+MIGRATIONS = {"events": [("exdates", "TEXT")],
+              "memories": [("pinned", "INTEGER NOT NULL DEFAULT 0"), ("archived", "INTEGER NOT NULL DEFAULT 0"), ("last_used", "REAL"), ("use_count", "INTEGER NOT NULL DEFAULT 0")],
               "approvals": [("reason", "TEXT"), ("category", "TEXT"), ("target", "TEXT"), ("expected", "TEXT"), ("risk", "TEXT")]}
 
 
