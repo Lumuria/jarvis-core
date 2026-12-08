@@ -4,6 +4,9 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.15.1 (2026-12-08) - provider retries
+- **Slice 7 (hardened, still not verified with a real account):** provider calls now retry transient failures (network error, HTTP 500/502/503/504) twice with backoff (0.5 s, 1.5 s); 400/401/403/429 are never retried and go straight to the router's health, cooldown and fallback logic, so a rate limit is not hammered. ✅ tests/test_providers_http.py (12) run over REAL TCP sockets against a local server that imitates the Groq (OpenAI-compatible) and Gemini wire formats: request shape and auth headers, token tracking, retry limits, malformed bodies, refused connection, fallback groq->gemini with health/usage rows, all-providers-down error. ❓ SIMULATED server: a real Groq/Gemini account is still unverified; it needs your own key in Settings > AI providers and the Save & test button. 1.0.0 stays blocked until then.
+
 ## 0.15.0 (2026-12-08) "Autonomous Desktop Command Center"
 - **Slice 15 (built):** risk-based permissions (per-call risk, reason/target/expected on approval cards, limited session approvals, revoke, STOP withdraws them) ✅ unit-tested; desktop engine (windows, focus, min/max/restore, close without force-kill, type, hotkey, scroll, click, UI Automation find/invoke/read text) with refusal of credential/payment/security windows and secrets ✅ policy tests, ⚠️ real Windows test runs on CI only; Desktop control tab + execution timeline. NOT done: multi-step job runner, local-brain intents. Slices 16-24 and real AI providers (Slice 7) pending.
 

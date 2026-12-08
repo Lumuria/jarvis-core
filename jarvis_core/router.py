@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+import asyncio
+
 import httpx
 
 
@@ -59,21 +61,38 @@ class _HttpProvider(Provider):
         super().__init__(models)
         self.key, self.base, self.transport = key, base.rstrip("/"), transport
 
+    TIMEOUT = 90
+
     def available(self):
         return bool(self.key) and bool(self.models)
 
+    # transient failures (network error, 500/502/503/504) are retried with backoff; 4xx (bad key, quota, 429) are NOT retried:
+    # they go to the router's health/cooldown/fallback logic instead so a rate limit is never hammered.
+    RETRY_DELAYS = (0.5, 1.5)
+    TRANSIENT = (500, 502, 503, 504)
+
     async def _post(self, path, headers, body):
-        try:
-            async with httpx.AsyncClient(transport=self.transport, timeout=90) as c:
-                r = await c.post(self.base + path, headers=headers, json=body)
-        except httpx.HTTPError as e:
-            raise ProviderError(f"{self.name}: network error: {type(e).__name__}") from e
-        if r.status_code >= 400:
-            raise ProviderError(f"{self.name}: HTTP {r.status_code}: {r.text[:200]}")
-        try:
-            return r.json()
-        except ValueError as e:
-            raise ProviderError(f"{self.name}: invalid JSON response") from e
+        last = None
+        for attempt in range(len(self.RETRY_DELAYS) + 1):
+            if attempt:
+                await asyncio.sleep(self.RETRY_DELAYS[attempt - 1])
+            try:
+                async with httpx.AsyncClient(transport=self.transport, timeout=self.TIMEOUT) as c:
+                    r = await c.post(self.base + path, headers=headers, json=body)
+            except httpx.HTTPError as e:
+                last = ProviderError(f"{self.name}: network error: {type(e).__name__}")
+                last.__cause__ = e
+                continue
+            if r.status_code in self.TRANSIENT:
+                last = ProviderError(f"{self.name}: HTTP {r.status_code}: {r.text[:200]}")
+                continue
+            if r.status_code >= 400:
+                raise ProviderError(f"{self.name}: HTTP {r.status_code}: {r.text[:200]}")
+            try:
+                return r.json()
+            except ValueError as e:
+                raise ProviderError(f"{self.name}: invalid JSON response") from e
+        raise last
 
 
 class AnthropicProvider(_HttpProvider):

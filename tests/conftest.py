@@ -42,3 +42,10 @@ def make_app(settings):
         c = TestClient(app, headers={"Authorization": "Bearer " + settings.token})
         return app, c
     return _make
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_sleep(monkeypatch):
+    """Provider retry backoff would only slow the suite down; tests that check retries set their own delays."""
+    from jarvis_core import router
+    monkeypatch.setattr(router._HttpProvider, "RETRY_DELAYS", (0, 0))

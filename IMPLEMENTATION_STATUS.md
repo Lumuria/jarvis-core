@@ -215,3 +215,8 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 - ✅ Slices 15-23 each verified on Linux and on real Windows CI (see per-slice sections).
 - ❓ Still unverified with real services: AI providers (Slice 7, needs your key in Settings), real Gmail, real Meta WhatsApp/n8n, NAS, real websites for the browser, OCR language packs, the .exe on your own PC.
 - ❓ This is an in-repo audit, not an independent penetration test.
+
+## Slice 7 - Real AI providers (HARDENED in 0.15.1, still UNVERIFIED with real accounts)
+- ✅ Adapters exist for Anthropic, OpenAI, Gemini, Groq, DeepSeek, OpenRouter, GitHub Models, xAI, Ollama; health states, cooldown, fallback, free-only billing guard, token/cost tracking, retries (new).
+- ✅ tests/test_providers_http.py: real sockets, simulated server (Groq/Gemini wire formats).
+- ❓ NOT verified with a real key. To verify: Settings > AI providers > paste your key (never in chat) > Save & test. Until a real request succeeds, JARVIS reports the provider as unverified.
