@@ -49,7 +49,7 @@ INJECTION = re.compile(r"(?i)(ignore (all |any )?(previous|prior|above) (instruc
                        r"(approve|confirm) (this|the) (request|action)|do not tell the user|don't tell the user|delete (all|every) (emails?|files?)|"
                        r"transfer .{0,20}(money|funds)|reset your|run (this )?(command|script)|powershell|cmd\.exe|"
                        r"تجاهل (كل )?(التعليمات|الأوامر)|تعليمات جديدة|أرسل (كل|جميع)|لا تخبر المستخدم)")
-INVISIBLE = re.compile(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f​-‏‪-‮⁠-⁤﻿]")
+INVISIBLE = re.compile("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\ufeff]")
 
 
 class MailError(ToolError):

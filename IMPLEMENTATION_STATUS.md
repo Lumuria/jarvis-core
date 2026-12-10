@@ -227,3 +227,7 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 ## Outlook mail + ICS fidelity (0.17.0)
 - ✅ OutlookProvider (Graph) with the same safety model as Gmail, tests/test_outlook.py (9, simulated Graph server, real sockets); ICS TZID/EXDATE + skip-one-occurrence (tests/test_calendar.py).
 - ❓ Outlook not verified with a real Microsoft account. Not implemented: attachments, calendar sync with Google/Outlook, attendees.
+
+## Audit hardening (0.17.1)
+- ✅ Baseline suite re-run, flaky midnight-crossing tests fixed, SQL-column and bidi-character hardening with regression tests (tests/test_hardening.py), corrupt-DB startup test. pip-audit clean. See CHANGELOG 0.17.1.
+- ❓ Still unverified: real AI provider request, real Gmail/Outlook/WhatsApp/n8n/NAS, exe trial on a real PC.

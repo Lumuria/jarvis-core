@@ -9,7 +9,7 @@ def say(c, msg):
 
 def test_agenda_and_free_time_in_english_and_arabic(make_app):
     app, c = make_app()
-    app.calendar.add("Standup", app.scheduler.clock() + 3600, None, "UTC")
+    app.calendar.add("Standup", app.calendar.day_bounds(None)[0] + 600, None, "UTC")      # always inside "today", whatever the wall clock says
     r = say(c, "agenda")
     assert r["handled_by"] == "local" and "Standup" in r["reply"]
     assert say(c, "free time")["reply"]

@@ -115,7 +115,7 @@ li.done span{text-decoration:line-through;color:var(--muted)}
 "use strict";
 const $ = (id) => document.getElementById(id);
 const I = {
-  en: { sub:"Browser edition v0.17.0", notice:"Browser edition inside Claude. Answers come from Claude and a small local assistant. It has no files, system monitoring, backups, WhatsApp or computer control: those live in the Windows app. Data stays in this browser only.",
+  en: { sub:"Browser edition v0.17.1", notice:"Browser edition inside Claude. Answers come from Claude and a small local assistant. It has no files, system monitoring, backups, WhatsApp or computer control: those live in the Windows app. Data stays in this browser only.",
     vchat:"Chat", vside:"Tasks & notes", send:"Send", ph:"Type a message or a command...", tasks:"Tasks", notes:"Notes", rem:"Reminders", set:"Settings", speak:"Speak replies", al:"Reminder due",
     noTasks:"No tasks yet.", noNotes:"No notes yet.", noRem:"No reminders yet.", dismiss:"Dismiss", del:"Delete", done:"Done",
     thinking:"Thinking...", local:"local assistant", ai:"Claude", noai:"The AI is not available in this view, so I can only use my local commands. Say \"help\" to see them.",
@@ -128,7 +128,7 @@ const I = {
     taskAdd:(x)=>"Task added: "+x, taskDone:(n)=>"Task "+n+" marked done.", taskNone:"You have no open tasks.", taskList:"Your open tasks:", noSuch:"No such task.",
     noteAdd:(x)=>"Saved: "+x, noteNone:"I have no notes yet.", noteList:"What I have saved:", secret:"I will not store what looks like a password or API key.",
     sys:"You are J.A.R.V.I.S, a calm, precise personal assistant for Mr Mahmoud, running as a browser edition inside Claude. Reply in the language of the user's last message (Arabic or English), concisely. You cannot access files, devices, the internet, WhatsApp or monitoring in this edition; say so if asked. Never ask for API keys or passwords." },
-  ar: { sub:"نسخة المتصفح v0.17.0", notice:"نسخة المتصفح داخل Claude. الإجابات من Claude ومن مساعد محلي صغير. لا توجد ملفات ولا مراقبة نظام ولا نسخ احتياطي ولا واتساب ولا تحكم بالجهاز: هذه في تطبيق Windows. بياناتك تبقى في هذا المتصفح فقط.",
+  ar: { sub:"نسخة المتصفح v0.17.1", notice:"نسخة المتصفح داخل Claude. الإجابات من Claude ومن مساعد محلي صغير. لا توجد ملفات ولا مراقبة نظام ولا نسخ احتياطي ولا واتساب ولا تحكم بالجهاز: هذه في تطبيق Windows. بياناتك تبقى في هذا المتصفح فقط.",
     vchat:"المحادثة", vside:"المهام والملاحظات", send:"إرسال", ph:"اكتب رسالة أو أمراً...", tasks:"المهام", notes:"الملاحظات", rem:"التذكيرات", set:"الإعدادات", speak:"نطق الردود", al:"تذكير مستحق",
     noTasks:"لا توجد مهام.", noNotes:"لا توجد ملاحظات.", noRem:"لا توجد تذكيرات.", dismiss:"إخفاء", del:"حذف", done:"تم",
     thinking:"أفكر...", local:"مساعد محلي", ai:"Claude", noai:"الذكاء الاصطناعي غير متاح في هذا العرض، فأستخدم أوامري المحلية فقط. قل \"مساعدة\" لعرضها.",

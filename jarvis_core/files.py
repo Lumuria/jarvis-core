@@ -281,7 +281,7 @@ class Files:
             dest = free_name(d)
             shutil.move(str(s), str(dest))
             done.append([str(dest), str(s)])
-        bid = time.strftime("%Y%m%d-%H%M%S") + "-" + hashlib.sha1(str(time.time()).encode()).hexdigest()[:6]
+        bid = time.strftime("%Y%m%d-%H%M%S") + "-" + hashlib.sha1(str(time.time()).encode(), usedforsecurity=False).hexdigest()[:6]
         (self.data / "undo").mkdir(exist_ok=True)
         (self.data / "undo" / f"{bid}.json").write_text(json.dumps({"folder": str(root), "moves": done}), encoding="utf-8")
         ok = all(Path(x).exists() and not Path(y).exists() for x, y in done)

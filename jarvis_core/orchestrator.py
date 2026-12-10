@@ -88,6 +88,8 @@ class Orchestrator:
 
     def _save(self, wid, **f):
         f["updated"] = time.time()
+        if not all(k.isidentifier() for k in f):
+            raise ValueError("bad column name")
         sets = ",".join(f"{k}=?" for k in f)
         self.db.execute(f"UPDATE workflows SET {sets} WHERE id=?", [json.dumps(v) if k in ("plan", "steps", "pending") else v for k, v in f.items()] + [wid])
 

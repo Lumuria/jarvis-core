@@ -100,7 +100,7 @@ def test_bad_tool_input_refused_by_policy(make_app):
 
 def test_read_tools_run_without_approval(make_app):
     app, c = make_app()
-    app.calendar.add("Today thing", app.scheduler.clock() + 60, None, "UTC")
+    app.calendar.add("Today thing", app.calendar.day_bounds(None)[0] + 600, None, "UTC")
     r = app.executor.execute("calendar_briefing", {}, "agent")
     assert r["status"] == "completed"
     assert app.executor.execute("calendar_free", {"minutes": 30}, "agent")["status"] == "completed"

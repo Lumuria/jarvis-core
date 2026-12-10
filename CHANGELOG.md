@@ -4,6 +4,11 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.1 (2026-12-10) - audit hardening
+- **Audit baseline:** full suite 489 passed / 1 failed. The failure was a time-of-day-dependent test (an event "now + 1h" crossed local midnight); tests/test_chat_ops.py and tests/test_calendar.py now use a fixed offset from the start of the day. No product bug. pip-audit: no known vulnerabilities in requirements.
+- **Hardening (defense in depth):** `_save` in agents.py and orchestrator.py rejects column names that are not identifiers (the names were always code constants; bandit B608 was a false positive, now structurally impossible). The invisible-character filter in mail.py uses explicit `\u` escapes instead of raw bidi characters (bandit B613, same behaviour). The undo batch id checksum is marked `usedforsecurity=False`.
+- **Failure injection:** a corrupt database stops startup with a clear error and leaves the file untouched. ✅ tests/test_hardening.py (4). Full suite: 493 passed, 19 skipped.
+
 ## 0.17.0 (2026-12-08) - Outlook + calendar import fidelity
 - **Outlook / Microsoft 365 mail (Microsoft Graph):** `OutlookProvider` next to Gmail, same tools, same approvals (read/draft L2; send/forward/trash L3, never session-approved), same sanitizing and limits. OAuth2 + PKCE loopback (public client, secret optional, scopes offline_access + Mail.ReadWrite + Mail.Send), refresh-token rotation handled, 401 -> refresh -> retry. Send is verified by looking for the message in Sent Items (Graph's send returns no body); trash moves to Deleted Items and is verified. Choose the provider in Settings > Email (`PUT /api/email/provider`); credentials are stored separately per provider. ✅ tests/test_outlook.py (9) against a SIMULATED Graph server over real sockets; Gmail tests unchanged (20). ❓ NOT verified with a real Microsoft account (needs your Entra app registration); attachments are still listed by name only.
 - **Calendar import:** `.ics` `TZID=` zones (unknown zone falls back to local) and `EXDATE` are honored; recurring events can skip a single occurrence (`Calendar.skip_occurrence`); export writes EXDATE. ✅ tests/test_calendar.py (12).

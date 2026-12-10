@@ -124,6 +124,8 @@ class AgentRunner:
 
     # -------------------------------------------------------------- run
     def _save(self, rid, **f):
+        if not all(k.isidentifier() for k in f):
+            raise ValueError("bad column name")
         sets = ",".join(f"{k}=?" for k in f)
         self.db.execute(f"UPDATE agent_runs SET {sets} WHERE id=?", [json.dumps(v) if k == "steps" else v for k, v in f.items()] + [rid])
 
