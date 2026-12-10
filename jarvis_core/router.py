@@ -14,6 +14,25 @@ class ProviderError(Exception):
     pass
 
 
+
+def explain_error(detail: str, provider: str = "") -> str:
+    """Plain-language next step for a failed provider test (English | Arabic). Never includes secrets."""
+    d = (detail or "").lower()
+    if "http 429" in d or "quota" in d or "rate limit" in d:
+        return ("Free quota or rate limit reached. Wait a minute, or use another free provider/model. | "
+                "انتهت الحصة المجانية أو تجاوزت الحد. انتظر دقيقة أو استخدم مزوّداً/نموذجاً مجانياً آخر.")
+    if "http 401" in d or "http 403" in d or "api key not valid" in d or "invalid api key" in d or ("http 400" in d and "key" in d):
+        return ("The key was rejected. Create a new key in the provider console and paste it again here. | "
+                "رُفض المفتاح. أنشئ مفتاحاً جديداً من لوحة المزوّد والصقه هنا من جديد.")
+    if "http 404" in d or "does not exist" in d or "not found" in d:
+        return ("This provider does not have that model name. Use a model that belongs to " + (provider or "this provider")
+                + " (for example Groq: llama-3.1-8b-instant:1). Do not paste another provider's model. | "
+                "اسم النموذج غير موجود عند هذا المزوّد. استخدم نموذجاً يخص نفس المزوّد ولا تنسخ نموذج مزوّد آخر.")
+    if "http 5" in d or "timed out" in d or "network" in d or "connection" in d:
+        return ("The service or your network is unavailable. Check the internet connection and try again later. | "
+                "الخدمة أو الشبكة غير متاحة. تحقق من الإنترنت وأعد المحاولة لاحقاً.")
+    return ""
+
 class RouterError(Exception):
     pass
 
@@ -371,6 +390,9 @@ class Router:
         except ProviderError as e:
             self._health_fail(name, str(e))
             res = {"ok": False, "detail": str(e)}
+            hint = explain_error(str(e), name)
+            if hint:
+                res["hint"] = hint
         self.db.execute("INSERT INTO provider_tests(provider,ts,ok,detail) VALUES(?,?,?,?)",
                         (name, time.time(), int(res["ok"]), res["detail"][:300]))
         if self.audit:

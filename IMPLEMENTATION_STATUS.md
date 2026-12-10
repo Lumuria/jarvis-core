@@ -231,3 +231,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 ## Audit hardening (0.17.1)
 - ✅ Baseline suite re-run, flaky midnight-crossing tests fixed, SQL-column and bidi-character hardening with regression tests (tests/test_hardening.py), corrupt-DB startup test. pip-audit clean. See CHANGELOG 0.17.1.
 - ❓ Still unverified: real AI provider request, real Gmail/Outlook/WhatsApp/n8n/NAS, exe trial on a real PC.
+
+## Provider error hints (0.17.2)
+- ✅ `explain_error` in router.py + UI display; failure-injection tests (all providers down, concurrency, key not echoed). ❓ Real provider messages not exhaustively verified.

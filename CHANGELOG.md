@@ -4,6 +4,10 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.2 (2026-12-10) - clearer provider errors + failure tests
+- **Settings > AI providers:** a failed Save & test now adds a plain-language next step (English | Arabic) for HTTP 400/401/403 (key rejected: create a new one), 404 (model name belongs to another provider, e.g. a Gemini model typed into Groq), 429 (free quota: wait or switch) and 5xx/network. The hint never contains the key. ✅ tests/test_hardening.py. ❓ Hints are based on error text; not checked against every real provider message.
+- **Failure injection:** all providers failing, 16 concurrent chat requests, and a rejected key/model entry never produce a 5xx or echo the key. Full suite run before release.
+
 ## 0.17.1 (2026-12-10) - audit hardening
 - **Audit baseline:** full suite 489 passed / 1 failed. The failure was a time-of-day-dependent test (an event "now + 1h" crossed local midnight); tests/test_chat_ops.py and tests/test_calendar.py now use a fixed offset from the start of the day. No product bug. pip-audit: no known vulnerabilities in requirements.
 - **Hardening (defense in depth):** `_save` in agents.py and orchestrator.py rejects column names that are not identifiers (the names were always code constants; bandit B608 was a false positive, now structurally impossible). The invisible-character filter in mail.py uses explicit `\u` escapes instead of raw bidi characters (bandit B613, same behaviour). The undo batch id checksum is marked `usedforsecurity=False`.

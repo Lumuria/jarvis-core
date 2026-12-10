@@ -542,7 +542,7 @@ async function providersTab() {
             const body = {}; if (key.value.trim()) body.api_key = key.value.trim(); if (models.value.trim()) body.models = models.value.trim();
             setStatus(await api("/settings/providers/" + p.name, { method: "POST", body })); key.value = ""; out.textContent = "Saved. Testing with a real request...";
             const r = await api(`/providers/${p.name}/test`, { method: "POST" });
-            out.className = r.ok ? "" : "err"; out.textContent = (r.ok ? "WORKS: " : "TEST FAILED: ") + r.detail; if (r.ok) setTimeout(boot, 1500);
+            out.className = r.ok ? "" : "err"; out.textContent = (r.ok ? "WORKS: " : "TEST FAILED: ") + r.detail + (r.hint ? "\n" + r.hint : ""); if (r.ok) setTimeout(boot, 1500);
           } catch (e) { out.className = "err"; out.textContent = e.message; }
         } }, "Save & test"),
         p.has_key && p.source === "saved" ? h("button", { class: "ghost", title: "Replace the key and verify the new one with a real request; the old key is restored if it fails", onclick: async () => {
