@@ -4,6 +4,9 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.4 (2026-12-11) - test fix
+- 0.17.3 failed Windows CI: the Windows temp dir lives under AppData, which the new folder rule refuses on purpose. Tests now relax only that rule for positive cases; the refusal itself stays tested. No product change.
+
 ## 0.17.3 (2026-12-11) - Desktop files/folders and opening apps
 - **Why it failed before:** tools could only touch `data\\workspace` and there was no way in the UI to allow the Desktop; and apps need "Computer control" ON, but chat gave no hint and no "open notepad" command existed.
 - **Settings > Allowed folders:** one button each for Desktop / Documents / Downloads (or any full path). Needs the typed phrase `ALLOW FOLDER`, is audited, persists in `data/allowed_folders.json`, can be revoked. Refused: drive roots, your whole user folder, Windows/Program Files/ProgramData/AppData/.ssh, and JARVIS's own data folder. `GET/POST /api/settings/folders`, `POST /api/settings/folders/remove`.

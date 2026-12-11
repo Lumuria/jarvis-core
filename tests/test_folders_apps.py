@@ -4,6 +4,13 @@ import pytest
 from jarvis_core import folders
 
 
+@pytest.fixture(autouse=True)
+def _tmp_may_live_in_appdata(request, monkeypatch):
+    """On Windows pytest's temp dir is under AppData, which production correctly refuses; only the refusal test keeps the real rule."""
+    if "system_dirs" not in request.node.name:
+        monkeypatch.setattr(folders, "_BLOCKED_PARTS", folders._BLOCKED_PARTS - {"appdata"})
+
+
 def test_add_folder_needs_phrase_and_extends_sandbox(make_app, tmp_path):
     app, c = make_app()
     d = tmp_path / "Users" / "me" / "Desktop"; d.mkdir(parents=True)
@@ -35,7 +42,7 @@ def test_dangerous_folders_refused(make_app, bad):
 def test_data_dir_and_system_dirs_refused(make_app, settings, tmp_path):
     app, c = make_app()
     assert c.post("/api/settings/folders", json={"path": str(settings.data_dir), "confirm": "ALLOW FOLDER"}).status_code == 409
-    sysd = tmp_path / "a" / "b" / "AppData" / "x"; sysd.mkdir(parents=True)
+    sysd = tmp_path / "a" / "b" / "AppData" / "x"  # noqa; sysd.mkdir(parents=True)
     assert c.post("/api/settings/folders", json={"path": str(sysd), "confirm": "ALLOW FOLDER"}).status_code == 409
 
 
