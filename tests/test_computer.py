@@ -199,3 +199,20 @@ def test_windows_screenshot_if_desktop_available(settings):
         pytest.skip("no interactive desktop to capture: " + str(out)[:150])
     f = settings.sandbox_roots[0] / "shot.png"
     assert f.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_launch_that_dies_immediately_reports_an_error_not_success(settings):
+    app, c = mk(settings); enable(c)
+    (settings.sandbox_roots[0] / "die.py").write_text("import sys; sys.exit(3)", encoding="utf-8")
+    out = approve(app, call(app, "app_launch", app="pytool", file="die.py"))
+    assert out["status"] == "error" and "exited immediately" in out["error"]
+    assert app.computer.status()["launched"] == []
+
+
+def test_launch_result_states_running(settings):
+    app, c = mk(settings); enable(c)
+    (settings.sandbox_roots[0] / "s2.py").write_text("import time; time.sleep(30)", encoding="utf-8")
+    out = approve(app, call(app, "app_launch", app="pytool", file="s2.py"))
+    d = json.loads(out["result"])
+    assert d["state"] == "running"
+    approve(app, call(app, "app_close", pid=d["pid"]))

@@ -35,6 +35,7 @@ def _default_apps() -> dict[str, str]:
 
 
 class ComputerControl:
+    LAUNCH_CHECK_S = 0.8
     def __init__(self, settings, audit, executor):
         self.settings, self.audit, self.executor = settings, audit, executor
         self.file = settings.data_dir / "computer_control.json"
@@ -141,8 +142,13 @@ class ComputerControl:
                 raise ToolError("that file does not exist in the sandbox")
             argv.append(str(f))
         p = subprocess.Popen(argv, shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(self.LAUNCH_CHECK_S)
+        rc = p.poll()
+        if rc not in (None, 0):
+            raise ToolError(f"{a['app'].lower()} started but exited immediately with code {rc}; nothing was opened")
         self.procs[p.pid] = {"app": a["app"].lower(), "started": time.time(), "popen": p}
-        return {"launched": a["app"].lower(), "pid": p.pid}
+        note = "running" if rc is None else "handed over to Windows (the process hands its window to another process, e.g. Calculator); look at your taskbar"
+        return {"launched": a["app"].lower(), "pid": p.pid, "state": note}
 
     def _close(self, a):
         self._gate(); self._reap()

@@ -4,6 +4,10 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.5 (2026-12-11) - approval feedback + launch verification
+- **Approvals tab:** "Approve & run" now shows the result (or the exact error) in the card itself. Before, a failed request was swallowed and a popup could be blocked, so it looked like nothing happened.
+- **App launch:** JARVIS waits ~0.8 s and checks the process. If it died immediately it reports the exit code instead of "launched"; if it handed its window to another process (Calculator) it says so. ✅ tests/test_computer.py (+2). ❓ Whether a window actually appears on your desktop is not verified.
+
 ## 0.17.4 (2026-12-11) - test fix
 - 0.17.3 failed Windows CI: the Windows temp dir lives under AppData, which the new folder rule refuses on purpose. Tests now relax only that rule for positive cases; the refusal itself stays tested. No product change.
 
