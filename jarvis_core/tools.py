@@ -57,6 +57,17 @@ class Sandbox:
     def __init__(self, roots: list[Path]):
         self.roots = [Path(os.path.realpath(r)) for r in roots]
 
+    def add_root(self, r: Path):
+        r = Path(os.path.realpath(r))
+        if r not in self.roots:
+            self.roots.append(r)
+
+    def remove_root(self, r: Path, keep=()):
+        r = Path(os.path.realpath(r))
+        protected = {Path(os.path.realpath(k)) for k in keep}
+        if r not in protected:
+            self.roots = [x for x in self.roots if x != r] or self.roots
+
     def resolve(self, p: str) -> Path:
         if "\x00" in p:
             raise ToolError("invalid path")
@@ -93,6 +104,8 @@ class ToolExecutor:
     def __init__(self, settings, db, audit, memory):
         self.settings, self.db, self.audit, self.memory = settings, db, audit, memory
         self.sandbox = Sandbox(settings.sandbox_roots)
+        from .folders import AllowedFolders
+        self.folders = AllowedFolders(settings, self.sandbox, audit)
         self.halted = False
         self.hook = None          # callable(kind, title, body) set by integrations
         self.tools: dict[str, Tool] = {}

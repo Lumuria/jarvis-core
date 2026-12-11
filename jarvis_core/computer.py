@@ -39,6 +39,7 @@ class ComputerControl:
         self.settings, self.audit, self.executor = settings, audit, executor
         self.file = settings.data_dir / "computer_control.json"
         self.procs: dict[int, dict] = {}                 # pid -> {app, started, popen}
+        executor.computer = self                          # lets the offline assistant explain a closed gate before asking for approval
         self.url_opener = self._open_url_os               # injectable in tests
         self._register()
 

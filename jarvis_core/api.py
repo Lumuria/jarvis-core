@@ -94,6 +94,11 @@ class ProviderIn(BaseModel):
     free: bool | None = None
 
 
+class FolderIn(BaseModel):
+    path: str = Field(..., max_length=500)
+    confirm: str = Field("", max_length=50)
+
+
 class EventIn(BaseModel):
     title: str | None = None
     start: str | None = None
@@ -585,6 +590,23 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     def email_disconnect():
         app.audit.log("user", "mail.disconnected", {})
         return {"removed": app.mail.p.disconnect()}
+
+    # ---- allowed folders
+    @app.get("/api/settings/folders", dependencies=A)
+    def folders_get():
+        return app.executor.folders.list()
+
+    @app.post("/api/settings/folders", dependencies=A)
+    def folders_add(b: FolderIn):
+        from .folders import FolderError
+        try:
+            return app.executor.folders.add(b.path, b.confirm)
+        except FolderError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/settings/folders/remove", dependencies=A)
+    def folders_remove(b: FolderIn):
+        return app.executor.folders.remove(b.path)
 
     # ---- computer control
     @app.get("/api/computer", dependencies=A)

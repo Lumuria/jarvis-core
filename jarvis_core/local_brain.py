@@ -275,7 +275,64 @@ class LocalAssistant:
         data = json.loads(r["result"]) if isinstance(r.get("result"), str) else r.get("result")
         return fmt(data) if fmt else json.dumps(data, ensure_ascii=False)[:1500]
 
+    _APP_ALIASES = {"notepad": "notepad", "المفكره": "notepad", "نوتباد": "notepad", "نوت باد": "notepad", "calculator": "calculator", "calc": "calculator",
+                    "الحاسبه": "calculator", "الالهه الحاسبه": "calculator", "paint": "paint", "الرسام": "paint", "explorer": "explorer",
+                    "file explorer": "explorer", "المستكشف": "explorer", "edge": "edge", "chrome": "chrome", "كروم": "chrome", "ايدج": "edge",
+                    "المتصفح": "edge"}
+
+    def _desktop_target(self, name, T):
+        """Resolve a name on the real Desktop; returns (path_str, None) or (None, explanation)."""
+        from .folders import desktop_path
+        d = desktop_path()
+        if d is None:
+            return None, T("I could not find your Desktop folder.", "ما لقيت مجلد سطح المكتب.")
+        if any(c in name for c in '/\\:*?"<>|') or name in (".", ".."):
+            return None, T("The name cannot contain / \\ : * ? \" < > |", "الاسم ما بيصح يحتوي / \\ : * ? \" < > |")
+        try:
+            self.executor.sandbox.resolve(str(d / name))
+        except Exception:
+            return None, T("The Desktop is not an allowed folder yet. Open Settings > Allowed folders, press the Desktop button and type ALLOW FOLDER. Then ask me again.",
+                           "سطح المكتب مو مجلد مسموح بعد. افتح الإعدادات ← المجلدات المسموحة، اضغط زر سطح المكتب واكتب ALLOW FOLDER. بعدها اطلب مني من جديد.")
+        return str(d / name), None
+
+    def _ops_files_apps(self, raw, low, T):
+        ex = self.executor.tools
+        m = re.match(r"^(?:open|launch|start) (?:the )?(.+)$", low) or re.match(r"^(?:افتح|شغل|شغّل) (?:لي )?(.+)$", low)
+        if m and "app_launch" in ex:
+            key = m.group(1).strip()
+            app = self._APP_ALIASES.get(key) or self._APP_ALIASES.get(re.sub(r"^ال", "", key))
+            if app:
+                cc = getattr(self.executor, "computer", None)
+                if cc is not None and not cc.enabled:
+                    return T("Computer control is OFF, so I cannot open apps yet. Turn it on in Settings > Computer control (type ENABLE COMPUTER CONTROL), then ask again. Each launch will still ask for your approval.",
+                             "التحكم بالجهاز مطفي، فما بقدر أفتح تطبيقات. فعّله من الإعدادات ← التحكم بالجهاز (اكتب ENABLE COMPUTER CONTROL) وبعدها اطلب من جديد. كل فتح رح يطلب موافقتك.")
+                if cc is not None and app not in cc.apps():
+                    return T(f"'{app}' is not available on this computer. Allowed apps: {', '.join(sorted(cc.apps())) or 'none (Windows only)'}. You can add one in Settings > Computer control.",
+                             f"'{app}' مو متوفر على هذا الجهاز. التطبيقات المسموحة: {', '.join(sorted(cc.apps())) or 'لا شي (ويندوز فقط)'}. فيك تضيف تطبيق من الإعدادات ← التحكم بالجهاز.")
+                return self._run("app_launch", {"app": app}, T, lambda d: T(f"Opened {d['launched']} (pid {d['pid']}).", f"فتحت {d['launched']} (pid {d['pid']})."))
+        m = re.match(r"^(?:create|make|new) (?:a )?(?:new )?(folder|file)(?: named| called)? (.+?)(?: on (?:the |my )?desktop)?(?: with (?:text |content )(.+))?$", raw, re.I) \
+            or re.match(r"^(?:انشئ|سوي|اعمل|جهز) (?:لي )?(مجلد|ملف) (.+?)(?: (?:على|ع|عل) (?:ال)?سطح (?:ال)?مكتب)?$", low)
+        if m:
+            kind = "folder" if m.group(1) in ("folder", "مجلد") else "file"
+            name = m.group(2).strip().strip("\"'")
+            tail = (m.group(3) if m.lastindex and m.lastindex >= 3 else None) or ""
+            on_desktop = bool(re.search(r"desktop|سطح (?:ال)?مكتب", raw, re.I))
+            if on_desktop:
+                path, err = self._desktop_target(name, T)
+                if err:
+                    return err
+            else:
+                path = name
+            if kind == "folder" and "fs_mkdir" in ex:
+                return self._run("fs_mkdir", {"path": path}, T, lambda d: T(f"Created the folder {d['created']}.", f"أنشأت المجلد {d['created']}."))
+            if kind == "file" and "fs_write" in ex:
+                return self._run("fs_write", {"path": path, "content": tail}, T, lambda d: T("Created the file.", "أنشأت الملف."))
+        return None
+
     def _ops(self, raw, low, T):
+        r = self._ops_files_apps(raw, low, T)
+        if r:
+            return r
         ex = self.executor.tools
         if re.match(r"^(?:my )?(?:agenda|schedule|calendar)(?: today)?$|^what(?:'s| is) on my (?:calendar|schedule)(?: today)?$|^(?:جدولي|اجندتي|مواعيدي|تقويمي)(?: اليوم)?$|^شو (?:عندي|مواعيدي) اليوم$", low) and "calendar_briefing" in ex:
             return self._run("calendar_briefing", {}, T, lambda d: d["summary"] if d["events"] or d["tasks_due"] or d["reminders"] else T("Nothing scheduled today.", "ما في شي مجدول اليوم."))

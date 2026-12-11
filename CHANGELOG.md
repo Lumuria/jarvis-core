@@ -4,6 +4,12 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.3 (2026-12-11) - Desktop files/folders and opening apps
+- **Why it failed before:** tools could only touch `data\\workspace` and there was no way in the UI to allow the Desktop; and apps need "Computer control" ON, but chat gave no hint and no "open notepad" command existed.
+- **Settings > Allowed folders:** one button each for Desktop / Documents / Downloads (or any full path). Needs the typed phrase `ALLOW FOLDER`, is audited, persists in `data/allowed_folders.json`, can be revoked. Refused: drive roots, your whole user folder, Windows/Program Files/ProgramData/AppData/.ssh, and JARVIS's own data folder. `GET/POST /api/settings/folders`, `POST /api/settings/folders/remove`.
+- **Chat:** `open notepad|calculator|paint|explorer|edge|chrome` (Arabic: `افتح المفكرة|الحاسبة|...`), `create folder X [on desktop]`, `create file X [on desktop] with text ...` (Arabic: `أنشئ مجلد X على سطح المكتب`). If Computer control is OFF, or the Desktop is not allowed yet, the reply says exactly what to turn on instead of failing; otherwise the normal approval card appears and nothing runs before you approve.
+- ✅ tests/test_folders_apps.py (15) on Linux. ⚠️ The Windows Desktop path (`%USERPROFILE%\\Desktop`, OneDrive Desktop) and real app launch are covered by logic/simulation here; ❓ not yet verified on your PC.
+
 ## 0.17.2 (2026-12-10) - clearer provider errors + failure tests
 - **Settings > AI providers:** a failed Save & test now adds a plain-language next step (English | Arabic) for HTTP 400/401/403 (key rejected: create a new one), 404 (model name belongs to another provider, e.g. a Gemini model typed into Groq), 429 (free quota: wait or switch) and 5xx/network. The hint never contains the key. ✅ tests/test_hardening.py. ❓ Hints are based on error text; not checked against every real provider message.
 - **Failure injection:** all providers failing, 16 concurrent chat requests, and a rejected key/model entry never produce a 5xx or echo the key. Full suite run before release.

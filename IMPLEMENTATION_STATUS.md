@@ -234,3 +234,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Provider error hints (0.17.2)
 - ✅ `explain_error` in router.py + UI display; failure-injection tests (all providers down, concurrency, key not echoed). ❓ Real provider messages not exhaustively verified.
+
+## Desktop folders + app launch from chat (0.17.3)
+- ✅ AllowedFolders (folders.py), API, Settings tab, chat intents, tests/test_folders_apps.py. ❓ Not verified on the owner's Windows PC yet.
