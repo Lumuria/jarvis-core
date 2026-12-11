@@ -82,3 +82,66 @@ def test_error_details_never_echo_api_keys(make_app):
 
 def _has(app, table):
     return bool(app.db.query("SELECT name FROM sqlite_master WHERE name=?", (table,)))
+
+
+@pytest.mark.parametrize("expr", ["(((9**99)**99)**99)**99", "((9**99)**99)**99*9**99", "10**100*10**100*" + "*".join(["10**99"] * 60)])
+def test_calc_cannot_be_used_to_hang_the_app(make_app, expr):
+    import time
+    app, _ = make_app()
+    t = time.time()
+    r = app.executor.execute("calc", {"expression": expr}, source="user")
+    assert r["status"] == "error" and "too large" in r["error"]
+    assert time.time() - t < 2
+
+
+def test_calc_still_works(make_app):
+    app, _ = make_app()
+    assert app.executor.execute("calc", {"expression": "2**10 + 3*4"}, source="user")["result"] == "1036"
+    assert app.executor.execute("calc", {"expression": "7/2"}, source="user")["result"] == "3.5"
+
+
+def test_fs_write_size_limit_and_backup_names_unique(make_app, settings):
+    app, _ = make_app()
+    ex = app.executor
+    r = ex.execute("fs_write", {"path": "big.txt", "content": "x" * 5_000_001}, source="user")
+    assert r["status"] in ("pending_approval", "error")
+    t = ex.tools["fs_write"]
+    with pytest.raises(Exception):
+        t.handler({"path": "big.txt", "content": "x" * 5_000_001})
+    t.handler({"path": "a.txt", "content": "1"})
+    t.handler({"path": "a.txt", "content": "2", "overwrite": True})
+    t.handler({"path": "a.txt", "content": "3", "overwrite": True})
+    assert len(list((settings.data_dir / "backups").glob("*_a.txt"))) == 2
+
+
+def test_dns_rebinding_host_is_refused(make_app):
+    from fastapi.testclient import TestClient
+    app, _ = make_app()
+    c = TestClient(app, base_url="http://evil.example.com")
+    assert c.get("/api/health").status_code == 421
+    assert TestClient(app, base_url="http://127.0.0.1:8765").get("/api/health").status_code == 200
+    assert TestClient(app, base_url="http://localhost:8765").get("/api/health").status_code == 200
+
+
+def test_broken_toast_or_hook_never_loses_reminders(make_app):
+    app, _ = make_app()
+    sch = app.scheduler
+    class BadNotifier:
+        def available(self): return True
+        def notify(self, *a): raise RuntimeError("toast exploded")
+    sch.notifier = BadNotifier()
+    sch.hook = lambda *a: (_ for _ in ()).throw(RuntimeError("hook exploded"))
+    now = sch.clock()
+    sch.add("first", now - 10); sch.add("second", now - 5)
+    fired = sch.tick(now)
+    assert [f["title"] for f in fired] == ["first", "second"]
+    assert len(app.db.query("SELECT * FROM notifications")) == 2      # in-app notifications kept
+
+
+def test_negative_limit_does_not_dump_whole_tables(make_app):
+    app, c = make_app()
+    for i in range(30):
+        app.audit.log("user", "x.test", {"i": i})
+        app.memory.add(f"memory number {i} unique {i*7}", "general")
+    assert len(c.get("/api/audit?limit=-1").json()) <= 1
+    assert len(c.get("/api/memory?limit=-1").json()["items"]) <= 1

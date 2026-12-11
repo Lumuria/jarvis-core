@@ -289,6 +289,13 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
             from fastapi.responses import PlainTextResponse
             app.audit.log("anonymous", "proxy.blocked", {"path": request.url.path[:80]}, ok=False)
             return PlainTextResponse("not found", status_code=404)
+        if s.host not in ("0.0.0.0", "::") and request.url.path not in PUBLIC_VIA_PROXY:
+            hh = request.headers.get("host", "")
+            name = hh[1:hh.index("]")] if hh.startswith("[") and "]" in hh else hh.rsplit(":", 1)[0] if hh.count(":") == 1 else hh
+            if name.lower() not in s.allowed_hosts and name.lower() != s.host.lower():
+                from fastapi.responses import PlainTextResponse
+                app.audit.log("anonymous", "host.blocked", {"host": hh[:80]}, ok=False)
+                return PlainTextResponse("bad host", status_code=421)
         resp = await call_next(request)
         resp.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
         resp.headers["X-Content-Type-Options"] = "nosniff"

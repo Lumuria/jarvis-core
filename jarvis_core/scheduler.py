@@ -247,13 +247,19 @@ class Scheduler:
             body = ("MISSED (was due " + datetime.fromtimestamp(r["due_ts"], get_tz(r["tz"])).strftime("%Y-%m-%d %H:%M") + ")") if missed else "Due now"
             delivery = "in-app"
             if self.notifier is not None and self.notifier.available():
-                ok, detail = self.notifier.notify("J.A.R.V.I.S. reminder", f"{r['title']} - {body}")
+                try:
+                    ok, detail = self.notifier.notify("J.A.R.V.I.S. reminder", f"{r['title']} - {body}")
+                except Exception as e:      # a broken toast must never lose the in-app notification or stop other reminders
+                    ok, detail = False, type(e).__name__
                 delivery += f"; windows-toast: {'ok' if ok else 'failed (' + detail + ')'}"
             cur = self.db.execute("INSERT INTO notifications(ts,kind,title,body,reminder_id,delivery) VALUES(?,?,?,?,?,?)",
                                   (now, "reminder_missed" if missed else "reminder", r["title"], body, r["id"], delivery))
             self.audit.log("system", "reminder.fired", {"id": r["id"], "missed": missed, "notification": cur.lastrowid})
             if self.hook:
-                self.hook("reminder_missed" if missed else "reminder", r["title"], body)
+                try:
+                    self.hook("reminder_missed" if missed else "reminder", r["title"], body)
+                except Exception as e:      # WhatsApp/n8n forwarding problems must not affect reminders
+                    self.audit.log("system", "reminder.hook_failed", {"id": r["id"], "error": type(e).__name__}, ok=False)
             fired.append({**r, "missed": missed})
         return fired
 
@@ -262,7 +268,10 @@ class Scheduler:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        self.tick()   # startup recovery: deliver anything that came due while JARVIS was closed (labelled missed)
+        try:
+            self.tick()   # startup recovery: deliver anything that came due while JARVIS was closed (labelled missed)
+        except Exception as e:
+            self.audit.log("system", "scheduler.error", {"error": type(e).__name__, "phase": "startup"}, ok=False)
         def loop():
             while not self._stop.wait(self.interval_s):
                 try:

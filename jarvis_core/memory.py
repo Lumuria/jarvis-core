@@ -89,7 +89,7 @@ class MemoryStore:
             sql += " AND m.category=?"; params.append(category)
         if project:
             sql += " AND m.project=?"; params.append(project)
-        params.append(min(int(limit), 200))
+        params.append(max(1, min(int(limit), 200)))
         return self.db.query(sql + order + " LIMIT ?", params)
 
     def update(self, mid: int, content: str, actor="user") -> dict:

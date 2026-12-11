@@ -43,5 +43,5 @@ class Audit:
             sql += " AND action LIKE ?"; p.append(action + "%")
         if actor:
             sql += " AND actor=?"; p.append(actor)
-        sql += " ORDER BY seq DESC LIMIT ?"; p.append(min(int(limit), 500))
+        sql += " ORDER BY seq DESC LIMIT ?"; p.append(max(1, min(int(limit), 500)))
         return self.db.query(sql, p)

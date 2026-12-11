@@ -36,6 +36,8 @@ class Settings:
     sandbox_roots: list[Path]
     host: str = "127.0.0.1"
     port: int = 8765
+    # Host header allow-list (DNS-rebinding defence). "testserver" is the single-label name used by test clients; it cannot be reached through public DNS.
+    allowed_hosts: frozenset = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
     token: str = ""
     monthly_budget_usd: float = 0.0          # 0 = no cap configured
     mode: str = "hybrid"

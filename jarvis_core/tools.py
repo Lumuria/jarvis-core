@@ -84,6 +84,17 @@ _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, as
         ast.Pow: operator.pow, ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv, ast.USub: operator.neg, ast.UAdd: operator.pos}
 
 
+MAX_CALC_BITS = 4096          # results above ~1200 digits are refused: nested powers/products could otherwise hang the app for minutes
+
+
+def _bounded(v):
+    if isinstance(v, int) and not isinstance(v, bool) and v.bit_length() > MAX_CALC_BITS:
+        raise ToolError("number too large")
+    if isinstance(v, float) and v != v:
+        raise ToolError("not a number")
+    return v
+
+
 def _safe_eval(node):
     if isinstance(node, ast.Expression):
         return _safe_eval(node.body)
@@ -91,11 +102,17 @@ def _safe_eval(node):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
         l, r = _safe_eval(node.left), _safe_eval(node.right)
-        if isinstance(node.op, ast.Pow) and abs(r) > 100:
-            raise ToolError("exponent too large")
-        return _OPS[type(node.op)](l, r)
+        if isinstance(node.op, ast.Pow):
+            if abs(r) > 100:
+                raise ToolError("exponent too large")
+            if isinstance(l, int) and isinstance(r, int) and r > 0 and l.bit_length() * r > MAX_CALC_BITS:
+                raise ToolError("number too large")
+        try:
+            return _bounded(_OPS[type(node.op)](l, r))
+        except OverflowError:
+            raise ToolError("number too large")
     if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
-        return _OPS[type(node.op)](_safe_eval(node.operand))
+        return _bounded(_OPS[type(node.op)](_safe_eval(node.operand)))
     raise ToolError("unsupported expression")
 
 
@@ -334,14 +351,20 @@ class ToolExecutor:
         except UnicodeDecodeError:
             raise ToolError("not a UTF-8 text file")
 
+    MAX_WRITE_CHARS = 5_000_000
+
     def _fs_write(self, a):
+        if not isinstance(a.get("content"), str):
+            raise ToolError("content must be text")
+        if len(a["content"]) > self.MAX_WRITE_CHARS:
+            raise ToolError("content too large (max 5 million characters)")
         p = self.sandbox.resolve(a["path"])
         if p.exists():
             if not a.get("overwrite"):
                 raise ToolError("file exists; pass overwrite=true")
             bdir = self.settings.data_dir / "backups"
             bdir.mkdir(exist_ok=True)
-            shutil.copy2(p, bdir / f"{int(time.time())}_{p.name}")
+            shutil.copy2(p, bdir / f"{time.time_ns()}_{p.name}")      # ns: two overwrites in one second must not replace the first backup
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".jarvis-tmp")
         tmp.write_text(a["content"], encoding="utf-8")

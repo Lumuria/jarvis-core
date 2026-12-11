@@ -4,6 +4,14 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.17.6 (2026-12-11) - weakness hunt
+Found by probing, each fixed with a regression test (tests/test_hardening.py):
+- **Medium - calculator hang (CPU DoS):** `calc` is level 1 (no approval) and `(((9**99)**99)**99)**99` ran for over 20 s because only the exponent was capped. Results above ~1200 digits are now refused ("number too large"), also for products.
+- **Low - DNS-rebinding defence:** requests whose Host header is not localhost/127.0.0.1/::1 get HTTP 421 (the signed webhooks behind a tunnel are exempt; not applied when you deliberately bind 0.0.0.0).
+- **Low - reminders:** a failing Windows toast or integration hook could abort the reminder loop (or the app at startup) and lose later reminders; now caught and audited, the in-app notification is always kept.
+- **Low - data loss:** two overwrites of the same file within one second reused one backup name (first backup lost); names now use nanoseconds. `fs_write` also refuses non-text and >5M characters.
+- **Low - unbounded reads:** `limit=-1` on audit and memory listings meant "no limit"; now at least 1.
+
 ## 0.17.5 (2026-12-11) - approval feedback + launch verification
 - **Approvals tab:** "Approve & run" now shows the result (or the exact error) in the card itself. Before, a failed request was swallowed and a popup could be blocked, so it looked like nothing happened.
 - **App launch:** JARVIS waits ~0.8 s and checks the process. If it died immediately it reports the exit code instead of "launched"; if it handed its window to another process (Calculator) it says so. ✅ tests/test_computer.py (+2). ❓ Whether a window actually appears on your desktop is not verified.
