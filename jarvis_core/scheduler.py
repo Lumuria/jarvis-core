@@ -150,10 +150,12 @@ class WindowsToast:
 
 
 class Scheduler:
+    periodic: list = []   # extra callables run every loop (briefings); each is isolated so one failure never stops reminders
     hook = None      # optional callable(kind, title, body) for integrations; must never raise
 
     def __init__(self, db, audit, notifier=None, clock=time.time, interval_s: float = 5.0):
         self.db, self.audit, self.notifier, self.clock, self.interval_s = db, audit, notifier, clock, interval_s
+        self.periodic = []
         with db.lock:
             db.conn.executescript(SCHEMA)
         self._thread: threading.Thread | None = None
@@ -278,6 +280,11 @@ class Scheduler:
                     self.tick()
                 except Exception as e:   # never let the loop die
                     self.audit.log("system", "scheduler.error", {"error": type(e).__name__}, ok=False)
+                for fn in list(self.periodic):
+                    try:
+                        fn()
+                    except Exception as e:
+                        self.audit.log("system", "scheduler.periodic_error", {"error": type(e).__name__}, ok=False)
         self._thread = threading.Thread(target=loop, name="jarvis-scheduler", daemon=True)
         self._thread.start()
 

@@ -334,6 +334,8 @@ class LocalAssistant:
         if r:
             return r
         ex = self.executor.tools
+        if re.match(r"^(?:(?:give me |show me )?(?:my )?(?:daily |morning |evening )?(?:brief|briefing|summary)(?: of (?:my )?day)?|brief me|what(?:'s| is) my day(?: like)?|(?:ملخص(?: اليوم)?|احكيلي شو عندي|شو (?:وضعي|الاخبار) اليوم))$", low) and "briefing_now" in ex:
+            return self._run("briefing_now", {}, T, lambda d: d["text"])
         if re.match(r"^(?:my )?(?:agenda|schedule|calendar)(?: today)?$|^what(?:'s| is) on my (?:calendar|schedule)(?: today)?$|^(?:جدولي|اجندتي|مواعيدي|تقويمي)(?: اليوم)?$|^شو (?:عندي|مواعيدي) اليوم$", low) and "calendar_briefing" in ex:
             return self._run("calendar_briefing", {}, T, lambda d: d["summary"] if d["events"] or d["tasks_due"] or d["reminders"] else T("Nothing scheduled today.", "ما في شي مجدول اليوم."))
         if re.match(r"^(?:find |show )?(?:my )?free (?:time|slots?)$|^(?:وقت|اوقات) فاضي$|^(?:وقت|اوقات) فارغ$|^وقتي الفاضي$", low) and "calendar_free" in ex:

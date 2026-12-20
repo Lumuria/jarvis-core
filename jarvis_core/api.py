@@ -94,6 +94,20 @@ class ProviderIn(BaseModel):
     free: bool | None = None
 
 
+class BriefCfgIn(BaseModel):
+    enabled: bool | None = None
+    morning: str | None = Field(None, max_length=5)
+    evening: str | None = Field(None, max_length=5)
+    tz: str | None = Field(None, max_length=40)
+    push: bool | None = None
+    lang: str | None = Field(None, max_length=4)
+
+
+class BriefRunIn(BaseModel):
+    kind: str = Field("now", max_length=10)
+    push: bool = False
+
+
 class FolderIn(BaseModel):
     path: str = Field(..., max_length=500)
     confirm: str = Field("", max_length=50)
@@ -273,6 +287,10 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     app.brain = Brain(app.db, app.memory, app.router_, app.executor, app.audit, app.local)
     app.brain.profile = app.profile
     app.integrations = Integrations(s, app.db, app.audit, app.brain)
+    from .briefing import Briefings
+    app.briefing = Briefings(s, app.db, app.audit, app.calendar, app.scheduler, app.executor, app.monitor, app.memory, app.profile)
+    app.scheduler.periodic.append(app.briefing.tick)
+    app.local.briefing = app.briefing
     app.scheduler.hook = app.integrations.on_notification
     app.executor.hook = app.integrations.on_notification
     limiter = Limiter()
@@ -597,6 +615,27 @@ def create_app(settings: Settings | None = None, providers=None) -> FastAPI:
     def email_disconnect():
         app.audit.log("user", "mail.disconnected", {})
         return {"removed": app.mail.p.disconnect()}
+
+    # ---- briefings
+    @app.get("/api/briefing", dependencies=A)
+    def brief_get():
+        return {"config": app.briefing.config(), "latest": app.briefing.latest(10)}
+
+    @app.put("/api/briefing/config", dependencies=A)
+    def brief_cfg(b: BriefCfgIn):
+        from .briefing import BriefError
+        try:
+            return app.briefing.set_config(**b.model_dump())
+        except BriefError as e:
+            raise HTTPException(422, str(e))
+
+    @app.post("/api/briefing/run", dependencies=A)
+    def brief_run(b: BriefRunIn):
+        from .briefing import BriefError
+        try:
+            return app.briefing.make(b.kind, push=b.push)
+        except BriefError as e:
+            raise HTTPException(422, str(e))
 
     # ---- allowed folders
     @app.get("/api/settings/folders", dependencies=A)

@@ -141,7 +141,7 @@ class Integrations:
         try:
             self.emit(kind, {"title": title, "body": body})
             wa = self.cfg()["whatsapp"]
-            if wa["enabled"] and wa["forward_alerts"] and kind in ("alert", "recovery", "reminder", "reminder_missed"):
+            if wa["enabled"] and wa["forward_alerts"] and kind in ("alert", "recovery", "reminder", "reminder_missed", "brief", "headsup"):
                 for n in wa["owner_numbers"]:
                     try:
                         self.wa_send(n, f"JARVIS {kind}: {title} - {body}", proactive=True)

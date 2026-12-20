@@ -237,3 +237,6 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Desktop folders + app launch from chat (0.17.3)
 - ✅ AllowedFolders (folders.py), API, Settings tab, chat intents, tests/test_folders_apps.py. ❓ Not verified on the owner's Windows PC yet.
+
+## Briefings + heads-up (0.18.0)
+- ✅ briefing.py, scheduler periodic jobs, API, UI tab, chat intent, tests/test_briefing.py. ❓ Real WhatsApp push of a brief; email/ads data are NOT part of it (email reads need approval; no ads integration).

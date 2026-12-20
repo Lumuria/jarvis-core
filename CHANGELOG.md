@@ -4,6 +4,14 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.18.0 (2026-12-20) - daily briefings and heads-up alerts
+Inspired by "an assistant that only calls you when it matters".
+- **Reminders > Briefing:** an optional morning (default 08:00) and evening (18:00) brief built from JARVIS's own data: calendar, reminders, tasks due, pending approvals, missed reminders, monitors that are down, memory-cleanup suggestions. Stored, shown in Notifications, and forwarded through the existing WhatsApp/n8n hook. A brief that is more than 6 h late (PC was off) is skipped instead of being delivered as fresh. One per kind per day.
+- **Heads-ups (work even if briefs are off):** an event starting within 30 min and an approval waiting 15+ min, each pushed once.
+- **Chat:** `morning brief`, `brief me`, `ملخص اليوم` (read-only tool `briefing_now`).
+- **Safety:** it never reads your mailbox (email reads need approval, so they cannot run unattended), never sends or changes anything, a failing hook cannot stop reminders (periodic jobs are isolated). API `GET /api/briefing`, `PUT /api/briefing/config`, `POST /api/briefing/run`.
+- ✅ tests/test_briefing.py (13). ❓ Real WhatsApp delivery of a brief not verified; not connected to ads/email platforms.
+
 ## 0.17.6 (2026-12-11) - weakness hunt
 Found by probing, each fixed with a regression test (tests/test_hardening.py):
 - **Medium - calculator hang (CPU DoS):** `calc` is level 1 (no approval) and `(((9**99)**99)**99)**99` ran for over 20 s because only the exponent was capped. Results above ~1200 digits are now refused ("number too large"), also for products.
