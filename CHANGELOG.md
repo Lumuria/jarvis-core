@@ -4,6 +4,15 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.19.0 (2026-12-20) - new look
+Visual redesign of the dashboard (same features, same strict CSP, no new dependencies):
+- New design system: calmer dark palette with one accent, sentence-case headings instead of tiny uppercase labels, larger type and spacing, softer cards, consistent controls and focus rings.
+- **Light theme** with a sun/moon button (remembers your choice; follows the system setting the first time).
+- **Line icons (SVG)** instead of emoji in the navigation; the active page shows an accent marker instead of a solid cyan block; sub-pages are tabs with an underline.
+- **Talk screen:** smaller orb, rounded message bubbles, a single rounded composer, suggestion chips only until your first message, quiet secondary controls.
+- Mobile: bottom bar scrolls so every section is reachable. Arabic/RTL kept (markers and bubbles mirror).
+- ✅ Checked in a real headless Chrome at 1366 px dark/light and 390 px, with no console errors; automated tests unchanged and passing. ❓ Not yet seen on your Windows screen or in Arabic by me; tell me what still bothers you.
+
 ## 0.18.0 (2026-12-20) - daily briefings and heads-up alerts
 Inspired by "an assistant that only calls you when it matters".
 - **Reminders > Briefing:** an optional morning (default 08:00) and evening (18:00) brief built from JARVIS's own data: calendar, reminders, tasks due, pending approvals, missed reminders, monitors that are down, memory-cleanup suggestions. Stored, shown in Notifications, and forwarded through the existing WhatsApp/n8n hook. A brief that is more than 6 h late (PC was off) is skipped instead of being delivered as fresh. One per kind per day.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>J.A.R.V.I.S. Command Center</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
@@ -26,12 +26,13 @@
       <button id="haltBtn" class="danger js-halt"></button>
       <div class="row">
         <button id="langBtn" class="ghost sm js-lang" aria-label="Language"></button>
+        <button class="ghost sm icon-btn js-theme" type="button"></button>
         <button id="logoutBtn" class="ghost sm js-logout">Sign out</button>
       </div>
     </div>
   </aside>
   <div class="content">
-    <div class="topbar"><span class="badge js-badge"></span><span class="grow"></span><button class="danger sm js-halt"></button><button class="ghost sm js-lang" aria-label="Language"></button><button class="ghost sm js-logout">Sign out</button></div>
+    <div class="topbar"><span class="badge js-badge"></span><span class="grow"></span><button class="danger sm js-halt"></button><button class="ghost sm js-lang" aria-label="Language"></button><button class="ghost sm icon-btn js-theme" type="button"></button><button class="ghost sm js-logout">Sign out</button></div>
     <nav id="subnav" class="subnav hidden" aria-label="Section"></nav>
     <main id="view"></main>
   </div>
