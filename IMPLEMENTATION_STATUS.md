@@ -240,3 +240,7 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 
 ## Briefings + heads-up (0.18.0)
 - ✅ briefing.py, scheduler periodic jobs, API, UI tab, chat intent, tests/test_briefing.py. ❓ Real WhatsApp push of a brief; email/ads data are NOT part of it (email reads need approval; no ads integration).
+
+## UI/UX redesign 0.20.0  (DONE; verified in headless Chrome only)
+- Design system v3, grouped/collapsible sidebar, breadcrumb, command palette, shortcuts, loading/empty/error states, EN/AR RTL. See `docs/DESIGN.md`. Tests: `tests/test_ui_shell.py`.
+- NOT verified: real Windows rendering/fonts, screen readers, touch devices, Safari/Firefox. Backend-provided text and some long help paragraphs remain English in Arabic mode. `web/jarvis-web.html` (separate browser edition) keeps its own older look.

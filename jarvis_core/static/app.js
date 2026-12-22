@@ -18,6 +18,7 @@ function h(tag, props = {}, ...kids) {
     else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : (k === "placeholder" || k === "title") ? tx(String(v)) : v);
   }
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(tx(String(k))));
+  if (tag === "p" && kids.length === 1 && typeof kids[0] === "string" && /\bmuted\b/.test(e.className) && /^(None\.|No [\w ,&-]+\.|Nothing [\w ,&-]*\.)$/.test(kids[0])) e.classList.add("empty");   // honest empty state
   return e;
 }
 const badge = (st, txt) => h("span", { class: "badge b-" + st }, txt || st.replace(/_/g, " "));
@@ -259,7 +260,13 @@ const I18N = {
     "Conversation mode: on": "وضع المحادثة: يعمل", "Conversation mode: off": "وضع المحادثة: متوقف",
     "Ready. Hold the mic or press Space to talk.": "جاهز. اضغط على الميكروفون أو مسطرة المسافة للتحدث.", "Listening...": "أسمعك...", "Thinking...": "أفكر...", "Speaking... (Esc to stop)": "أتحدث... (Esc للإيقاف)",
     "Type or speak to JARVIS...": "اكتب أو تكلم مع جارفس...", "Local assistant (rule-based, not AI) - tap to connect a free AI": "مساعد محلي (قواعد جاهزة وليس ذكاءً اصطناعياً) - اضغط لربط ذكاء مجاني",
-    "Waiting for your approval (nothing has run yet).": "بانتظار موافقتك (لم يُنفَّذ شيء بعد)." },
+    "Waiting for your approval (nothing has run yet).": "بانتظار موافقتك (لم يُنفَّذ شيء بعد).",
+    "Assistant": "المساعد", "Automation": "الأتمتة", "Control": "التحكم", "Try again": "حاول مجدداً", "Skip to content": "تخطَّ إلى المحتوى",
+    "Search or run a command": "ابحث أو نفّذ أمراً", "Expand sidebar": "توسيع الشريط الجانبي", "Collapse sidebar": "طيّ الشريط الجانبي", "Breadcrumb": "مسار التنقل",
+    "Pages": "الصفحات", "Actions": "إجراءات", "Recent": "الأخيرة", "Results": "النتائج", "Switch theme": "تبديل المظهر", "Switch language": "تبديل اللغة",
+    "Collapse or expand the sidebar": "طيّ أو توسيع الشريط الجانبي", "Keyboard shortcuts": "اختصارات لوحة المفاتيح",
+    "Search pages, actions and memory...": "ابحث في الصفحات والإجراءات والذاكرة...", "navigate": "تنقّل", "open": "فتح", "close": "إغلاق", "Close": "إغلاق",
+    "Search and commands": "البحث والأوامر", "This help": "هذه المساعدة", "Go to": "اذهب إلى", "Talk: hold to speak": "المحادثة: اضغط مطولاً للتحدث", "Talk: stop speaking": "المحادثة: إيقاف النطق" },
 };
 let LANG = PREF.get("ui", "en");
 const T = (k) => (LANG === "ar" && I18N.ar[k]) || k;
@@ -269,6 +276,10 @@ function applyLang() {
   $("#loginHint").textContent = T("Enter the admin token (file data/admin.token).");
   document.querySelectorAll(".js-lang").forEach((b) => { b.textContent = LANG === "ar" ? "English" : "العربية"; });
   document.querySelectorAll(".js-logout").forEach((b) => { b.textContent = T("Sign out"); });
+  document.querySelectorAll(".js-skip").forEach((b) => { b.textContent = T("Skip to content"); });
+  document.querySelectorAll(".js-palette").forEach((b) => { b.setAttribute("aria-label", T("Search or run a command")); const l = b.querySelector(".lbl"); if (l) l.textContent = T("Search"); });
+  document.querySelectorAll(".js-collapse").forEach((b) => { const c = $("#app").classList.contains("collapsed"); b.setAttribute("aria-label", T(c ? "Expand sidebar" : "Collapse sidebar")); b.title = T(c ? "Expand sidebar" : "Collapse sidebar"); b.setAttribute("aria-expanded", String(!c)); });
+  const bc = $("#crumbs"); if (bc) bc.setAttribute("aria-label", T("Breadcrumb"));
 }
 function toggleLang() { LANG = LANG === "ar" ? "en" : "ar"; PREF.set("ui", LANG); applyLang(); if (TOKEN) boot(); }
 
@@ -292,6 +303,12 @@ const ICONS = {
   Settings: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4",
   sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M18.4 5.6l1.4-1.4M4.2 19.8l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   moon: "M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z",
+  search: "M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM16 16l4 4",
+  keyboard: "M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10",
+  out: "M9 4H5v16h4M16 8l4 4-4 4M20 12H9",
+  stop: "M12 3l9 16H3L12 3zM12 10v4M12 17h.01",
+  globe: "M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+  panel: "M4 5h16v14H4zM9 5v14",
 };
 function icon(name) {
   const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
@@ -312,19 +329,40 @@ function initTheme() {
 let pendingCount = 0;
 let tab = "Talk", conv = null, timer = null, leave = null;
 const sub = { Reminders: "Reminders", System: "Overview", Settings: "AI providers", Memory: "Memories" };
+const GROUPS = [["Assistant", ["Talk", "Reminders", "Memory"]], ["Automation", ["Agents", "Projects", "Approvals"]], ["Control", ["System", "Settings"]]];
+const HOME = "J.A.R.V.I.S.";
+const PRESET = {};   // one-shot values handed to a screen (e.g. a search term from the palette)
+const recents = () => PREF.get("recent", []);
+function pushRecent(t, s) { if (t === "Talk") return; const k = t + "|" + (s || ""); PREF.set("recent", [k, ...recents().filter((x) => x !== k)].slice(0, 5)); }
 function go(t, s) { tab = t; if (s) sub[t] = s; boot(); }
-
+function errBox(e) {
+  return h("div", { class: "panel errbox", role: "alert" }, h("div", { class: "grow" }, h("p", {}, e.message || String(e)), h("button", { class: "sm", onclick: () => boot() }, "Try again")));
+}
+let lastView = "";
 function boot() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   clearInterval(timer); if (leave) { leave(); leave = null; }
   const nav = $("#nav"); nav.replaceChildren();
-  TABS.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", "aria-current": t === tab ? "page" : false, onclick: () => go(t) }, h("span", { class: "ic", "aria-hidden": "true" }, icon(t)), h("span", {}, T(t)), t === "Approvals" && pendingCount ? h("span", { class: "dot" }, String(pendingCount)) : null)));
-  const sn = $("#subnav"); sn.replaceChildren();
-  if (SUB[tab]) { sn.classList.remove("hidden"); SUB[tab].forEach(([l]) => sn.append(h("button", { class: l === sub[tab] ? "on" : "", onclick: () => go(tab, l) }, T(l)))); }
-  else sn.classList.add("hidden");
-  $("#view").className = tab === "Talk" ? "talkview" : ""; applyLang();
-  const fn = SUB[tab] ? SUB[tab].find(([l]) => l === sub[tab])[1] : NAV[tab];
-  fn().catch((e) => $("#view").replaceChildren(h("div", { class: "panel err" }, e.message)));
+  GROUPS.forEach(([g, ts]) => {
+    nav.append(h("div", { class: "navgroup", "aria-hidden": "true" }, g));
+    ts.forEach((t) => nav.append(h("button", { class: t === tab ? "on" : "", "data-tab": t, title: T(t), "aria-current": t === tab ? "page" : false, onclick: () => go(t) }, h("span", { class: "ic", "aria-hidden": "true" }, icon(t)), h("span", { class: "lbl" }, T(t)), t === "Approvals" && pendingCount ? h("span", { class: "dot" }, String(pendingCount)) : null)));
+  });
+  const has = !!SUB[tab], sn = $("#subnav"); sn.replaceChildren(); sn.classList.toggle("hidden", !has);
+  $("#body").className = "body" + (has ? " has-sub" : "") + (tab === "Talk" ? " talk" : "");
+  if (has) SUB[tab].forEach(([l]) => sn.append(h("button", { class: l === sub[tab] ? "on" : "", "aria-current": l === sub[tab] ? "page" : false, onclick: () => go(tab, l) }, T(l))));
+  // page header: breadcrumb + title (the Talk screen is the home and has none)
+  $("#pagehead").classList.toggle("hidden", tab === "Talk");
+  const cr = $("#crumbs"); cr.replaceChildren();
+  const trail = [[HOME, () => go("Talk")], [tab, has ? () => go(tab, SUB[tab][0][0]) : null]]; if (has) trail.push([sub[tab], null]);
+  trail.forEach(([l, f], i) => cr.append(h("li", {}, f && i < trail.length - 1 ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); f(); } }, l) : h("span", { "aria-current": i === trail.length - 1 ? "page" : false }, l))));
+  $("#pageTitle").textContent = T(trail[trail.length - 1][0]);
+  pushRecent(tab, has ? sub[tab] : "");
+  const v = $("#view"), key = tab + "|" + (sub[tab] || ""), moved = key !== lastView; lastView = key;
+  v.className = tab === "Talk" ? "talkview" : ""; if (moved) v.replaceChildren();
+  applyLang();
+  const sk = setTimeout(() => { if (!v.childElementCount) v.append(h("div", { class: "skel", "aria-hidden": "true" }), h("div", { class: "skel", "aria-hidden": "true" }), h("div", { class: "skel short", "aria-hidden": "true" })); }, 140);
+  const fn = has ? SUB[tab].find(([l]) => l === sub[tab])[1] : NAV[tab];
+  fn().then(() => { clearTimeout(sk); if (moved) { v.classList.remove("enter"); void v.offsetWidth; v.classList.add("enter"); } }).catch((e) => { clearTimeout(sk); v.replaceChildren(errBox(e)); });
   refreshHeader(); startNotifications();
 }
 // ---------------------------------------------------------------- Reminder notifications (polled from the backend scheduler)
@@ -357,7 +395,7 @@ async function refreshHeader() {
     document.querySelectorAll(".js-ver").forEach((v) => { v.textContent = "v" + s.version; v.title = s.codename || ""; });
     document.querySelectorAll(".js-badge").forEach((mb) => { mb.className = "badge js-badge " + (s.offline_mode ? "b-partial" : "b-live"); mb.textContent = T(s.offline_mode ? "Local assistant (no AI)" : "AI connected"); });
     document.querySelectorAll(".js-halt").forEach((hb) => { hb.textContent = T(s.halted ? "Resume tools" : "Stop tools"); hb.onclick = async () => { await api("/stop", { method: "POST", body: { halt: !s.halted } }); boot(); }; });
-    try { const n = (await api("/approvals")).filter((a) => a.status === "pending").length; if (n !== pendingCount) { pendingCount = n; const b = [...$("#nav").children].find((x, i) => TABS[i] === "Approvals"); if (b) { const d = b.querySelector(".dot"); if (d) d.remove(); if (n) b.append(h("span", { class: "dot" }, String(n))); } } } catch (_) {}
+    try { const n = (await api("/approvals")).filter((a) => a.status === "pending").length; if (n !== pendingCount) { pendingCount = n; const b = $("#nav [data-tab=Approvals]"); if (b) { const d = b.querySelector(".dot"); if (d) d.remove(); if (n) b.append(h("span", { class: "dot" }, String(n))); } } } catch (_) {}
   } catch (_) {}
 }
 $("#loginForm").addEventListener("submit", async (e) => {
@@ -368,6 +406,113 @@ $("#loginForm").addEventListener("submit", async (e) => {
 document.querySelectorAll(".js-logout").forEach((b) => b.addEventListener("click", logout));
 document.querySelectorAll(".js-lang").forEach((b) => b.addEventListener("click", toggleLang));
 initTheme();
+
+// ---------------------------------------------------------------- Command palette, shortcuts, collapsible sidebar
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+const MOD = isMac ? "⌘" : "Ctrl";
+const GOKEYS = { t: "Talk", r: "Reminders", m: "Memory", a: "Agents", p: "Projects", o: "Approvals", y: "System", s: "Settings" };
+function setCollapsed(c, save = true) { $("#app").classList.toggle("collapsed", c); if (save) PREF.set("side_collapsed", c); applyLang(); }
+function fuzzy(q, text) {            // 0 = best; -1 = no match. substring beats word-start beats loose subsequence
+  q = q.toLowerCase().trim(); text = text.toLowerCase(); if (!q) return 0;
+  const i = text.indexOf(q); if (i === 0) return 1; if (i > 0) return text[i - 1] === " " || text[i - 1] === "›" ? 2 : 3;
+  let k = 0; for (const c of text) if (c === q[k]) k++; return k === q.length && q.length > 1 ? 4 : -1;
+}
+function paletteItems() {
+  const items = [];
+  GROUPS.forEach(([, ts]) => ts.forEach((t) => {
+    items.push({ g: "Pages", icon: t, label: T(t), kw: t, hint: "g " + Object.keys(GOKEYS).find((k) => GOKEYS[k] === t), run: () => go(t) });
+    (SUB[t] || []).forEach(([l]) => { if (l !== t) items.push({ g: "Pages", icon: t, label: T(t) + " › " + T(l), kw: t + " " + l, run: () => go(t, l) }); });
+  }));
+  const halted = ($(".js-halt") || {}).textContent || "";
+  items.push(
+    { g: "Actions", icon: "stop", label: halted || T("Stop tools"), kw: "stop halt resume kill switch tools", run: () => { const b = $(".js-halt"); if (b) b.click(); } },
+    { g: "Actions", icon: document.documentElement.dataset.theme === "light" ? "moon" : "sun", label: T("Switch theme"), kw: "theme dark light", run: () => $(".js-theme").click() },
+    { g: "Actions", icon: "globe", label: T("Switch language"), kw: "language arabic english عربي", run: () => toggleLang() },
+    { g: "Actions", icon: "panel", label: T("Collapse or expand the sidebar"), kw: "sidebar collapse expand", hint: MOD + " B", run: () => setCollapsed(!$("#app").classList.contains("collapsed")) },
+    { g: "Actions", icon: "keyboard", label: T("Keyboard shortcuts"), kw: "keyboard shortcuts keys help", hint: "?", run: () => openKeys() },
+    { g: "Actions", icon: "out", label: T("Sign out"), kw: "logout sign out", run: () => logout() });
+  return items;
+}
+let palState = null;
+function openPalette() {
+  const dlg = $("#palette"); if (!dlg || dlg.open || !TOKEN) return;
+  const all = paletteItems(), input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "palList", "aria-autocomplete": "list", placeholder: "Search pages, actions and memory...", autocomplete: "off", spellcheck: "false" });
+  const list = h("div", { class: "pal-list", id: "palList", role: "listbox", "aria-label": T("Results") });
+  let rows = [], active = 0, seq = 0, timer2 = null, mem = [];
+  const choose = (it) => { dlg.close(); it.run(); };
+  const render = () => {
+    const q = input.value; let shown = [];
+    if (!q.trim()) {
+      const rc = recents().map((k) => k.split("|")).filter(([t]) => TABS.includes(t)).map(([t, sb]) => ({ g: "Recent", icon: t, label: sb && sb !== t ? T(t) + " › " + T(sb) : T(t), run: () => go(t, sb || undefined) }));
+      shown = [...rc, ...all.filter((x) => !x.label.includes("›"))];
+    } else {
+      shown = all.map((x) => [fuzzy(q, x.label + " " + x.kw), x]).filter(([sc]) => sc >= 0).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+      shown.push(...mem);
+    }
+    shown = shown.slice(0, 30); rows = []; list.replaceChildren();
+    if (!shown.length) { list.append(h("div", { class: "pal-empty" }, "Nothing found.")); input.removeAttribute("aria-activedescendant"); return; }
+    let g = null;
+    shown.forEach((it, i) => {
+      if (it.g !== g) { g = it.g; list.append(h("div", { class: "pal-grp", role: "presentation" }, g)); }
+      const row = h("div", { class: "pal-item", role: "option", id: "pal-" + i, "aria-selected": "false", onclick: () => choose(it), onmousemove: () => mark(i) }, h("span", { class: "ic", "aria-hidden": "true" }, it.icon ? icon(it.icon) : null), h("span", { class: "lbl" }, it.label), it.hint ? h("kbd", {}, it.hint) : null);
+      rows.push(row); list.append(row);
+    });
+    active = Math.min(active, rows.length - 1); mark(active, false);
+  };
+  const mark = (i, scroll = true) => { active = i; rows.forEach((r, k) => r.setAttribute("aria-selected", String(k === i))); if (rows[i]) { input.setAttribute("aria-activedescendant", rows[i].id); if (scroll) rows[i].scrollIntoView({ block: "nearest" }); } };
+  const lookup = () => {                         // read-only memory search via the existing API (keyword + similarity, same as the Memory screen)
+    clearTimeout(timer2); const q = input.value.trim(), my = ++seq; mem = [];
+    if (q.length < 3) return;
+    timer2 = setTimeout(async () => {
+      try { const r = await api("/memory?q=" + encodeURIComponent(q) + "&category="); if (my !== seq) return;
+        mem = r.items.slice(0, 4).map((m) => ({ g: "Memory", icon: "Memory", label: m.content.length > 90 ? m.content.slice(0, 90) + "…" : m.content, run: () => { PRESET.memory = q; go("Memory", "Memories"); } })); render(); } catch (_) { /* palette keeps working without it */ }
+    }, 220);
+  };
+  input.addEventListener("input", () => { active = 0; render(); lookup(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); mark((active + 1) % rows.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); mark((active - 1 + rows.length) % rows.length); }
+    else if (e.key === "Home") { e.preventDefault(); mark(0); } else if (e.key === "End") { e.preventDefault(); mark(rows.length - 1); }
+    else if (e.key === "Enter") { e.preventDefault(); const sel = rows[active]; if (sel) sel.click(); }
+  });
+  dlg.replaceChildren(h("div", { class: "pal" },
+    h("div", { class: "pal-in" }, h("span", { class: "ic", "aria-hidden": "true" }, icon("search")), input),
+    list,
+    h("div", { class: "pal-foot", "aria-hidden": "true" }, h("span", {}, h("kbd", {}, "↑"), " ", h("kbd", {}, "↓"), " ", T("navigate")), h("span", {}, h("kbd", {}, "Enter"), " ", T("open")), h("span", {}, h("kbd", {}, "Esc"), " ", T("close")))));
+  dlg.setAttribute("aria-label", T("Search or run a command"));
+  render(); dlg.showModal(); input.focus();
+}
+function openKeys() {
+  const dlg = $("#keys"); if (!dlg || dlg.open) return;
+  const row = (label, ...keys) => [h("dt", {}, label), h("dd", {}, ...keys.map((k) => h("kbd", {}, k)))];
+  dlg.replaceChildren(h("div", { class: "pal keys" }, h("h3", {}, "Keyboard shortcuts"),
+    h("dl", {}, ...row(T("Search and commands"), MOD, "K"), ...row(T("Collapse or expand the sidebar"), MOD, "B"), ...row(T("This help"), "?"),
+      ...Object.entries(GOKEYS).flatMap(([k, t]) => row(T("Go to") + " " + T(t), "g", k)),
+      ...row(T("Talk: hold to speak"), "Space"), ...row(T("Talk: stop speaking"), "Esc")),
+    h("div", { class: "row" }, h("button", { class: "primary", onclick: () => dlg.close() }, "Close"))));
+  dlg.setAttribute("aria-label", T("Keyboard shortcuts")); dlg.showModal();
+}
+function initShell() {
+  for (const id of ["palette", "keys"]) {
+    const d = h("dialog", { id, class: id === "palette" ? "palette" : "" }); document.body.append(d);
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });          // click on the dim backdrop closes
+  }
+  setCollapsed(!!PREF.get("side_collapsed", false), false);
+  document.querySelectorAll(".js-collapse").forEach((b) => b.addEventListener("click", () => setCollapsed(!$("#app").classList.contains("collapsed"))));
+  document.querySelectorAll(".js-palette").forEach((b) => b.addEventListener("click", openPalette));
+  let gTimer = null, gArmed = false;
+  document.addEventListener("keydown", (e) => {
+    if ($("#app").classList.contains("hidden")) return;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); const d = $("#palette"); if (d.open) d.close(); else openPalette(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); setCollapsed(!$("#app").classList.contains("collapsed")); return; }
+    if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+    if (e.key === "?") { e.preventDefault(); openKeys(); return; }
+    if (gArmed) { gArmed = false; clearTimeout(gTimer); const t = GOKEYS[e.key.toLowerCase()]; if (t) { e.preventDefault(); go(t); } return; }
+    if (e.key === "g") { gArmed = true; gTimer = setTimeout(() => { gArmed = false; }, 1200); }
+  });
+}
+initShell();
 applyLang();
 
 // ---------------------------------------------------------------- Command Center
@@ -483,7 +628,7 @@ async function talk() {
   const stopBtn = h("button", { class: "pill", onclick: () => { handsfree = false; stopListening(); stopSpeaking(); setState("idle"); } }, T("Stop"));
   // keyboard: hold Space to talk, Esc to stop
   const typing = (t) => t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
-  const kd = (e) => { if (e.code === "Space" && !e.repeat && !typing(e.target) && e.target.tagName !== "BUTTON") holdStart(e); if (e.key === "Escape") stopBtn.click(); };
+  const kd = (e) => { if (document.querySelector("dialog[open]")) return; if (e.code === "Space" && !e.repeat && !typing(e.target) && e.target.tagName !== "BUTTON") holdStart(e); if (e.key === "Escape") stopBtn.click(); };
   const ku = (e) => { if (e.code === "Space" && !typing(e.target)) holdStop(); };
   document.addEventListener("keydown", kd); document.addEventListener("keyup", ku);
   leave = () => { document.removeEventListener("keydown", kd); document.removeEventListener("keyup", ku); handsfree = false; stopListening(); stopSpeaking(); };
@@ -1087,7 +1232,8 @@ async function documents() {
 }
 
 async function memory() {
-  const q = h("input", { placeholder: "Search memory..." }), cat = h("select", {}), list = h("div");
+  const preset = PRESET.memory; delete PRESET.memory;
+  const q = h("input", { placeholder: "Search memory...", value: preset || "" }), cat = h("select", {}), list = h("div");
   const add = h("textarea", { placeholder: "New memory (secrets/API keys/passwords are refused)" }), acat = h("select", {}), aproj = h("input", { placeholder: "project (optional)" }), msg = h("p", { class: "muted" });
   const load = async () => {
     const r = await api(`/memory?q=${encodeURIComponent(q.value)}&category=${encodeURIComponent(cat.value)}`);

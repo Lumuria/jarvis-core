@@ -4,6 +4,16 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.20.0 (2026-12-23) - UI/UX redesign: calm command center
+Full redesign of the dashboard shell and design system (same features, APIs, permissions and strict CSP; no new dependencies). Details: `docs/DESIGN.md`.
+- **Identity:** graphite surfaces, one accent, no gradients on controls, new ring-and-core mark; light and dark themes.
+- **Navigation:** sidebar grouped into Assistant / Automation / Control, collapsible to an icon rail (Ctrl/Cmd+B, remembered); breadcrumb + page title; vertical secondary menu (Settings no longer wraps onto two rows); bottom tab bar on phones.
+- **Command palette (Ctrl/Cmd+K):** every page and sub-page, actions (stop/resume tools, theme, language, sidebar, shortcuts, sign out), recent pages, and memory search through the existing read-only API.
+- **Shortcuts:** `?` help dialog, `g` then `t r m a p o y s` to jump to a page; ignored while typing.
+- **States:** loading skeletons, dashed empty states, error box with "Try again"; page transition; reduced-motion support; skip link.
+- **Fixes found by QA:** grid tiles widened the page on phones (hidden before by overflow-x), flex rows could not shrink, Arabic logo dots/breadcrumb separators were reversed.
+- Tests: tests/test_ui_shell.py (7). Verified in headless Chrome only: every screen, EN/AR, 390/820/1366 px.
+
 ## 0.19.0 (2026-12-20) - new look
 Visual redesign of the dashboard (same features, same strict CSP, no new dependencies):
 - New design system: calmer dark palette with one accent, sentence-case headings instead of tiny uppercase labels, larger type and spacing, softer cards, consistent controls and focus rings.
