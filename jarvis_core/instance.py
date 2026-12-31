@@ -18,6 +18,7 @@ class AlreadyRunning(Exception):
 class InstanceLock:
     def __init__(self, data_dir: Path):
         self.path = Path(data_dir) / "jarvis.lock"
+        self.info_path = Path(data_dir) / "jarvis.info"
         self._fh = None
 
     def _try_lock(self, fh) -> bool:
@@ -38,13 +39,21 @@ class InstanceLock:
         fh = open(self.path, "a+b")
         if not self._try_lock(fh):
             fh.close()
-            try:
-                info = json.loads(self.path.read_text(encoding="utf-8") or "{}")
-            except (OSError, ValueError):
-                info = {}
+            info = {}
+            for f in (self.info_path, self.path):     # on Windows the locked file cannot be read, so the details live in a separate file too
+                try:
+                    info = json.loads(f.read_text(encoding="utf-8") or "{}")
+                    break
+                except (OSError, ValueError):
+                    continue
             raise AlreadyRunning(info)
         fh.seek(0); fh.truncate()
-        fh.write(json.dumps({"pid": os.getpid(), "url": url, "ui": ui, "started": time.time()}).encode("utf-8")); fh.flush()
+        data = json.dumps({"pid": os.getpid(), "url": url, "ui": ui, "started": time.time()}).encode("utf-8")
+        fh.write(data); fh.flush()
+        try:
+            self.info_path.write_bytes(data)
+        except OSError:
+            pass
         self._fh = fh          # keep the handle open for the life of the process: that IS the lock
 
     def release(self) -> None:

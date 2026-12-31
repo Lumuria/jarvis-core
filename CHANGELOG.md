@@ -4,6 +4,9 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.21.1 (2026-12-31)
+- Fix (found by Windows CI): on Windows the locked `jarvis.lock` cannot be read by a second launch, so it never learned the running copy's URL/UI mode. Details are now also written to `data/jarvis.info`.
+
 ## 0.21.0 (2026-12-31) - Windows app mode: own window + tray icon
 JARVIS.exe now opens in its own window (WebView2, the Edge engine built into Windows 10/11) instead of a browser tab, and lives in the system tray.
 - **Window:** same dashboard, same local server and auth. The admin token is handed to the window's own memory so it opens already signed in; theme/language are remembered between runs.
