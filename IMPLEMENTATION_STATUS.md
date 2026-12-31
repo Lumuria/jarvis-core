@@ -244,3 +244,7 @@ Agent system, advanced memory (embeddings/RAG, backup/restore UI), Windows compu
 ## UI/UX redesign 0.20.0  (DONE; verified in headless Chrome only)
 - Design system v3, grouped/collapsible sidebar, breadcrumb, command palette, shortcuts, loading/empty/error states, EN/AR RTL. See `docs/DESIGN.md`. Tests: `tests/test_ui_shell.py`.
 - NOT verified: real Windows rendering/fonts, screen readers, touch devices, Safari/Firefox. Backend-provided text and some long help paragraphs remain English in Arabic mode. `web/jarvis-web.html` (separate browser edition) keeps its own older look.
+
+## Windows app mode 0.21.0  (code + fake-GUI tests DONE; real-desktop behaviour UNVERIFIED)
+- Native window (pywebview/WebView2) + tray (pystray), hide-to-tray, single-instance "show", auto sign-in, fallback to browser. `jarvis_core/window.py`, `tests/test_window.py`.
+- Verified: logic with fake GUI libs on Linux; the exe still builds and serves in Windows CI (see smoke "INFO ui log" line). NOT verified: the window/tray actually appearing, WebView2 on the user's PC, notification popup, console hiding. No installer yet (planned: Inno Setup).

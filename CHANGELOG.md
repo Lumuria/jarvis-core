@@ -4,6 +4,16 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.21.0 (2026-12-31) - Windows app mode: own window + tray icon
+JARVIS.exe now opens in its own window (WebView2, the Edge engine built into Windows 10/11) instead of a browser tab, and lives in the system tray.
+- **Window:** same dashboard, same local server and auth. The admin token is handed to the window's own memory so it opens already signed in; theme/language are remembered between runs.
+- **Tray icon:** Open / Open in browser / Quit. Closing the window with X hides it to the tray (reminders, monitoring, alerts keep running); only Quit stops JARVIS. A one-time notice says so.
+- **Single copy:** launching JARVIS.exe again brings the running window to the front (no second copy, no extra browser tab).
+- **Start with Windows** (`--background`) now starts in the tray with no window and no console box; click the icon to open.
+- **Safe fallbacks:** if the GUI libraries or WebView2 fail, JARVIS keeps running and opens the browser as before. `--browser` or `JARVIS_UI=browser` forces the old behaviour. `python run_jarvis.py` in development is unchanged.
+- New dependencies (used only in app mode): pywebview 6.2.1, pystray 0.19.5, Pillow 13.0.0. New app icon `packaging/jarvis.ico`.
+- Tests: tests/test_window.py (10) with fake GUI libraries. NOT verified: that the window and tray icon actually appear on a real Windows desktop (CI only proves the exe still builds and serves; its smoke test prints the UI log line).
+
 ## 0.20.1 (2026-12-31) - Arabic completeness pass
 - Scanned all 34 screens in Arabic mode for visible English text: 0 untranslated on Talk, Reminders, Memory, Agents, Projects, Monitoring, Backups, Usage, Computer/Desktop control and most of Voice/Integrations.
 - Translated about 80 strings that were missing: reminder quick-times, voice sliders, backup/usage table headers, agent descriptions, AI-provider help texts and the dev-environment key warning, integration help, status words, notification-permission line, message meta line.

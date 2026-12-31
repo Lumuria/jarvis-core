@@ -57,6 +57,12 @@ def main():
                 pass
             time.sleep(1)
         check("process started and /api/health answers", p.poll() is None and call("GET", "/api/health")[0] == 200, f"exit={p.poll()}")
+        time.sleep(6)   # give the native window/tray (app mode) time to start or fail; the HTTP checks below must pass either way
+        try:
+            lg = open(os.path.join(tmp, "jarvis.log"), encoding="utf-8", errors="replace").read().splitlines()
+            print("INFO ui log:", [x[-170:] for x in lg if "ui=" in x or "window" in x.lower() or "tray" in x.lower()][:8])
+        except OSError as e:
+            print("INFO no jarvis.log yet:", e)
         tok = open(os.path.join(tmp, "admin.token"), encoding="utf-8").read().strip()
         check("API refuses missing token", call("GET", "/api/status")[0] == 401)
         s, st = call("GET", "/api/status", tok); check("API accepts admin token", s == 200, st)

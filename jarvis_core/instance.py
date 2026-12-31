@@ -33,7 +33,7 @@ class InstanceLock:
         except OSError:
             return False
 
-    def acquire(self, url: str = "") -> None:
+    def acquire(self, url: str = "", ui: str = "") -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fh = open(self.path, "a+b")
         if not self._try_lock(fh):
@@ -44,7 +44,7 @@ class InstanceLock:
                 info = {}
             raise AlreadyRunning(info)
         fh.seek(0); fh.truncate()
-        fh.write(json.dumps({"pid": os.getpid(), "url": url, "started": time.time()}).encode("utf-8")); fh.flush()
+        fh.write(json.dumps({"pid": os.getpid(), "url": url, "ui": ui, "started": time.time()}).encode("utf-8")); fh.flush()
         self._fh = fh          # keep the handle open for the life of the process: that IS the lock
 
     def release(self) -> None:
