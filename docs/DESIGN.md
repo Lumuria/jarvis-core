@@ -93,7 +93,7 @@ Voice Assistant (Talk + Settings > Voice), Application Manager (Settings > Compu
 * Mirrored: the sidebar side, collapse chevron, breadcrumb separator, nav active marker. Not mirrored: numbers, the
   Latin brand name (isolated LTR), shortcut keys, code.
 * Arabic uses a taller line height (1.75), no letter-spacing, no uppercase transform.
-* Known gap: text that comes from the backend (tool descriptions, roadmap rows, some long help paragraphs) is English;
+* Known gap: backend-provided text (the ~88 tool descriptions in Approvals, capability notes in System > Overview, Roadmap rows, audit codes) is English in Arabic mode; it is not machine-translated on purpose.
   it is not machine-translated on purpose.
 
 ## 8. Verification

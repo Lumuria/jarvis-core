@@ -4,6 +4,11 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.20.1 (2026-12-31) - Arabic completeness pass
+- Scanned all 34 screens in Arabic mode for visible English text: 0 untranslated on Talk, Reminders, Memory, Agents, Projects, Monitoring, Backups, Usage, Computer/Desktop control and most of Voice/Integrations.
+- Translated about 80 strings that were missing: reminder quick-times, voice sliders, backup/usage table headers, agent descriptions, AI-provider help texts and the dev-environment key warning, integration help, status words, notification-permission line, message meta line.
+- Still English in Arabic mode (backend-provided, not translated on purpose for now): the ~88 tool descriptions in Approvals, capability notes in System > Overview, Roadmap rows, audit event codes, provider ids, the Calendar summary line.
+
 ## 0.20.0 (2026-12-23) - UI/UX redesign: calm command center
 Full redesign of the dashboard shell and design system (same features, APIs, permissions and strict CSP; no new dependencies). Details: `docs/DESIGN.md`.
 - **Identity:** graphite surfaces, one accent, no gradients on controls, new ring-and-core mark; light and dark themes.
