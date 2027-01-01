@@ -94,7 +94,7 @@ def test_window_opens_dashboard_url_keeps_preferences_and_signs_in_once(tmp_path
     wv = FakeWebview(script=lambda w: (w.events.loaded.fire(), w.events.loaded.fire()))
     sh, _ = shell(tmp_path, wv)
     sh.run()
-    assert wv.url == "http://127.0.0.1:8787" and wv.title == "J.A.R.V.I.S."
+    assert wv.url == "http://127.0.0.1:8787/#jt=tok%27en%22%3C%2Fscript%3E" and wv.title == "J.A.R.V.I.S."
     assert wv.started_with["private_mode"] is False and wv.started_with["storage_path"].endswith("webview")
     assert len(wv.win.js) == 1                                   # token injected once, not on every reload
     code = wv.win.js[0]
@@ -142,12 +142,18 @@ def test_background_start_hides_window_when_tray_exists(tmp_path):
     assert wv.kw["hidden"] is True
 
 
+def test_token_goes_in_url_fragment_only_and_is_quoted(tmp_path):
+    sh, _ = shell(tmp_path, token='a b/c+d')
+    assert sh.window_url == 'http://127.0.0.1:8787/#jt=a%20b%2Fc%2Bd' and sh.url == 'http://127.0.0.1:8787'
+    assert shell(tmp_path, token='')[0].window_url == 'http://127.0.0.1:8787'
+
+
 def test_tray_menu_has_open_browser_and_quit(tmp_path):
     FakeIcon.instances.clear()
     sh, _ = shell(tmp_path)
     sh._start_tray()
     items = {i.text: i for i in FakeIcon.instances[0].menu.items}
-    assert set(items) == {"Open J.A.R.V.I.S.", "Open in browser", "Quit"} and items["Open J.A.R.V.I.S."].default
+    assert set(items) == {"Open J.A.R.V.I.S.", "Open in browser", "Copy admin token", "Open data folder", "Quit"} and items["Open J.A.R.V.I.S."].default
 
 
 def test_second_launch_signal_shows_window(tmp_path):

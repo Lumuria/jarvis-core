@@ -13,8 +13,9 @@
   <form id="loginForm" class="panel login-box">
     <div class="logo big"><svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="5.2" opacity=".6"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg><span>J.A.R.V.I.S.</span></div>
     <p id="loginHint" class="muted">Enter the admin token (file <code>data/admin.token</code>).</p>
-    <input id="tokenInput" type="password" autocomplete="off" placeholder="Admin token" required>
+    <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="Admin token" required>
     <button id="loginBtn" type="submit" class="primary">Authenticate</button>
+    <button id="pasteBtn" type="button" class="ghost sm">Paste from clipboard</button>
     <p id="loginErr" class="err"></p>
   </form>
 </div>

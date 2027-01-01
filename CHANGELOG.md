@@ -4,6 +4,13 @@ Versioning: `MAJOR.MINOR.PATCH`. **0.x** = every planned slice is built and test
 
 Evidence labels: ✅ tested (Linux + real Windows CI) · ⚠️ partly simulated · ❓ not verified with the real service.
 
+## 0.21.2 (2027-01-01) - signing in to the Windows app without copy/paste
+Reported: in the Windows app the admin token could not be copied/pasted (console hidden, file hard to reach).
+- The window now opens with the token in the URL *fragment* (`/#jt=...`, never sent to the server, erased from the address at once), so it is signed in even if the old in-page injection ran too early.
+- Login page: new **Paste from clipboard** button (reads the clipboard and signs in; if the browser blocks it, it says to press Ctrl+V).
+- Tray menu: **Copy admin token** (Windows clipboard) and **Open data folder**.
+- Verified in headless Chrome: `/#jt=` signs in and clears the hash; the paste button signs in; a wrong token shows the login page. NOT verified inside the real WebView2 window on Windows.
+
 ## 0.21.1 (2026-12-31)
 - Fix (found by Windows CI): on Windows the locked `jarvis.lock` cannot be read by a second launch, so it never learned the running copy's URL/UI mode. Details are now also written to `data/jarvis.info`.
 

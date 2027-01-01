@@ -25,6 +25,8 @@ const badge = (st, txt) => h("span", { class: "badge b-" + st }, txt || st.repla
 const fmtTs = (t) => new Date(t * 1000).toLocaleString();
 const bytes = (n) => (n / 1073741824).toFixed(1) + " GB";
 
+// The desktop window opens "/#jt=<token>": keep it in this tab's sessionStorage and erase it from the address bar right away.
+(() => { const m = /[#&]jt=([^&]+)/.exec(location.hash); if (!m) return; try { sessionStorage.setItem("jt", decodeURIComponent(m[1])); } catch (_) { /* fall back to manual sign-in */ } try { history.replaceState(null, "", location.pathname + location.search); } catch (_) { /* ignore */ } })();
 let TOKEN = sessionStorage.getItem("jt") || "";
 async function api(path, opts = {}) {
   const r = await fetch("/api" + path, {
@@ -261,6 +263,7 @@ const I18N = {
     "Ready. Hold the mic or press Space to talk.": "جاهز. اضغط على الميكروفون أو مسطرة المسافة للتحدث.", "Listening...": "أسمعك...", "Thinking...": "أفكر...", "Speaking... (Esc to stop)": "أتحدث... (Esc للإيقاف)",
     "Type or speak to JARVIS...": "اكتب أو تكلم مع جارفس...", "Local assistant (rule-based, not AI) - tap to connect a free AI": "مساعد محلي (قواعد جاهزة وليس ذكاءً اصطناعياً) - اضغط لربط ذكاء مجاني",
     "Waiting for your approval (nothing has run yet).": "بانتظار موافقتك (لم يُنفَّذ شيء بعد).",
+    "Paste from clipboard": "لصق من الحافظة", "Clipboard is empty or blocked: press Ctrl+V in the box.": "الحافظة فارغة أو محجوبة: اضغط Ctrl+V داخل المربع.",
     "Assistant": "المساعد", "Automation": "الأتمتة", "Control": "التحكم", "Try again": "حاول مجدداً", "Skip to content": "تخطَّ إلى المحتوى",
     "Search or run a command": "ابحث أو نفّذ أمراً", "Expand sidebar": "توسيع الشريط الجانبي", "Collapse sidebar": "طيّ الشريط الجانبي", "Breadcrumb": "مسار التنقل",
     "Pages": "الصفحات", "Actions": "إجراءات", "Recent": "الأخيرة", "Results": "النتائج", "Switch theme": "تبديل المظهر", "Switch language": "تبديل اللغة",
@@ -276,6 +279,7 @@ function applyLang() {
   document.documentElement.lang = LANG; document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
   $("#tokenInput").placeholder = T("Admin token"); $("#loginBtn").textContent = T("Authenticate");
   $("#loginHint").textContent = T("Enter the admin token (file data/admin.token).");
+  const pb = $("#pasteBtn"); if (pb) pb.textContent = T("Paste from clipboard");
   document.querySelectorAll(".js-lang").forEach((b) => { b.textContent = LANG === "ar" ? "English" : "العربية"; });
   document.querySelectorAll(".js-logout").forEach((b) => { b.textContent = T("Sign out"); });
   document.querySelectorAll(".js-skip").forEach((b) => { b.textContent = T("Skip to content"); });
@@ -1335,4 +1339,8 @@ async function roadmap() {
 }
 
 
+$("#pasteBtn").addEventListener("click", async () => {
+  try { const t = (await navigator.clipboard.readText()).trim(); if (!t) throw new Error("empty"); $("#tokenInput").value = t; $("#loginForm").requestSubmit(); }
+  catch (_) { $("#loginErr").textContent = T("Clipboard is empty or blocked: press Ctrl+V in the box."); $("#tokenInput").focus(); }
+});
 if (TOKEN) api("/status").then(boot).catch(() => logout());

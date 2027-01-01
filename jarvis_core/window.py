@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import subprocess
 import threading
 import time
 import webbrowser
+from urllib.parse import quote
 from pathlib import Path
 
 log = logging.getLogger("jarvis.window")
@@ -53,6 +56,9 @@ def make_icon_image(Image, ImageDraw, size: int = 64):
 class DesktopShell:
     def __init__(self, url: str, token: str, data_dir, *, background: bool, on_quit, gui=None):
         self.url, self.token, self.data_dir = url, token, Path(data_dir)
+        # The token travels in the URL *fragment*: browsers/WebView2 never send it to the server, and the dashboard moves it into
+        # sessionStorage and erases it from the address at once. This does not depend on the page being ready (unlike evaluate_js).
+        self.window_url = url + ("/#jt=" + quote(token, safe="") if token else "")
         self.background, self.on_quit = background, on_quit
         self.webview, self.pystray, self.Image, self.ImageDraw = gui if gui else load_gui()
         self.window = None
@@ -100,6 +106,28 @@ class DesktopShell:
         except Exception as e:
             log.warning("hide failed: %s", e)
 
+    # ------------------------------------------------------------ helpers the tray offers when sign-in by hand is awkward
+    def copy_token(self):
+        """Put the admin token on the clipboard (Windows `clip`), so it can be pasted even when no console/file is at hand."""
+        if os.name != "nt" or not self.token:
+            return False
+        try:
+            subprocess.run(["clip"], input=self.token.encode("ascii", "ignore"), check=True, timeout=10, creationflags=0x08000000)
+            try:
+                self.icon.notify("Admin token copied. Paste it with Ctrl+V.", TITLE)
+            except Exception:
+                pass
+            return True
+        except Exception as e:
+            log.warning("copy token failed: %s", e)
+            return False
+
+    def open_data_folder(self):
+        try:
+            os.startfile(str(self.data_dir))      # noqa: S606 - Windows only; opens Explorer on the person's own data folder
+        except Exception as e:
+            log.warning("open folder failed: %s", e)
+
     # ------------------------------------------------------------ tray
     def _start_tray(self):
         try:
@@ -107,6 +135,8 @@ class DesktopShell:
             menu = ps.Menu(
                 ps.MenuItem("Open J.A.R.V.I.S.", lambda *_: self.show(), default=True),
                 ps.MenuItem("Open in browser", lambda *_: webbrowser.open(self.url)),
+                ps.MenuItem("Copy admin token", lambda *_: self.copy_token()),
+                ps.MenuItem("Open data folder", lambda *_: self.open_data_folder()),
                 ps.Menu.SEPARATOR,
                 ps.MenuItem("Quit", lambda *_: self.quit()))
             self.icon = ps.Icon("JARVIS", make_icon_image(self.Image, self.ImageDraw), TITLE, menu)
@@ -156,7 +186,7 @@ class DesktopShell:
             pass
         self._start_tray()
         wv = self.webview
-        self.window = wv.create_window(TITLE, self.url, width=1280, height=820, min_size=(420, 560), background_color="#0a0d12",
+        self.window = wv.create_window(TITLE, self.window_url, width=1280, height=820, min_size=(420, 560), background_color="#0a0d12",
                                        hidden=self.background and self.icon is not None, text_select=True)
         ev = self.window.events
         ev.loaded += self._on_loaded
